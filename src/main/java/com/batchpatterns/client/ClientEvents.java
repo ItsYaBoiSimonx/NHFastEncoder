@@ -1,0 +1,285 @@
+package com.batchpatterns.client;
+
+import java.util.List;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiButton;
+import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.inventory.GuiContainer;
+import net.minecraft.client.gui.inventory.GuiContainerCreative;
+import net.minecraft.client.gui.inventory.GuiInventory;
+import net.minecraft.client.settings.KeyBinding;
+import net.minecraft.util.EnumChatFormatting;
+import net.minecraftforge.client.event.GuiScreenEvent;
+
+import org.lwjgl.input.Keyboard;
+
+import appeng.client.gui.implementations.GuiInterfaceTerminal;
+import appeng.client.gui.implementations.GuiPatternTerm;
+import codechicken.nei.guihook.IContainerInputHandler;
+import cpw.mods.fml.client.registry.ClientRegistry;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
+import cpw.mods.fml.relauncher.ReflectionHelper;
+
+/**
+ * Hooks into GUIs: adds buttons to the Pattern Terminal and Interface Terminal, runs the encode/upload runners every
+ * tick, and handles the Pick and Bind keys.
+ */
+public class ClientEvents implements IContainerInputHandler {
+
+    public static final KeyBinding PICK = new KeyBinding("key.batchpatterns.pick", Keyboard.KEY_Y, "Batch Patterns");
+    public static final KeyBinding BIND = new KeyBinding("key.batchpatterns.bind", Keyboard.KEY_B, "Batch Patterns");
+
+    private static final int BTN_ENCODE = 0x5BA0;
+    private static final int BTN_PREV = 0x5BA1;
+    private static final int BTN_MACHINE = 0x5BA2;
+    private static final int BTN_NEXT = 0x5BA3;
+    private static final int BTN_BIND = 0x5BA4;
+    private static final int BTN_UPLOAD = 0x5BA5;
+
+    private static int selectedMachine;
+    private static InterfaceTerminalAccess.Entry lastHovered;
+    private static boolean bindWasDown;
+    private static int scanTimer;
+
+    public static void registerKeys() {
+        ClientRegistry.registerKeyBinding(PICK);
+        ClientRegistry.registerKeyBinding(BIND);
+    }
+
+    // ---------------------------------------------------------------- ticks
+
+    @SubscribeEvent
+    public void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+        EncodeRunner.tick();
+        UploadRunner.tick();
+
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.currentScreen instanceof GuiInterfaceTerminal gui) {
+            // Keep the list of what the system can already craft up to date while the terminal is open.
+            if (scanTimer++ % 20 == 5 && KnownPatterns.scan(gui)) BPData.save();
+            InterfaceTerminalAccess.Entry h = InterfaceTerminalAccess.hovered(gui);
+            if (h != null) lastHovered = h;
+            // Polled rather than typed, because AE2's terminal does not pass every key on.
+            boolean down = BIND.getKeyCode() > 0 && Keyboard.isKeyDown(BIND.getKeyCode());
+            if (down && !bindWasDown && h != null) bindSelected(h);
+            bindWasDown = down;
+        } else {
+            lastHovered = null;
+            bindWasDown = false;
+            scanTimer = 0;
+        }
+    }
+
+    // ---------------------------------------------------------------- buttons
+
+    @SubscribeEvent
+    public void onInitGui(GuiScreenEvent.InitGuiEvent.Post event) {
+        if (!(event.gui instanceof GuiContainer gui)) return;
+        if (gui instanceof GuiPatternTerm) {
+            int[] p = place(gui, 120);
+            event.buttonList.add(new GuiButton(BTN_ENCODE, p[0], p[1], 120, 16, ""));
+        } else if (gui instanceof GuiInterfaceTerminal) {
+            int[] p = place(gui, 16 + 110 + 16 + 46 + 64);
+            int x = p[0], y = p[1];
+            event.buttonList.add(new GuiButton(BTN_PREV, x, y, 16, 16, "<"));
+            event.buttonList.add(new GuiButton(BTN_MACHINE, x + 16, y, 110, 16, ""));
+            event.buttonList.add(new GuiButton(BTN_NEXT, x + 126, y, 16, 16, ">"));
+            event.buttonList.add(new GuiButton(BTN_BIND, x + 142, y, 46, 16, "Bind"));
+            event.buttonList.add(new GuiButton(BTN_UPLOAD, x + 188, y, 64, 16, ""));
+        }
+    }
+
+    /** Above the GUI if there is room, otherwise below it, otherwise at the top of the screen. */
+    private static int[] place(GuiContainer gui, int width) {
+        int left = ReflectionHelper.getPrivateValue(GuiContainer.class, gui, "guiLeft", "field_147003_i");
+        int top = ReflectionHelper.getPrivateValue(GuiContainer.class, gui, "guiTop", "field_147009_r");
+        int ySize = ReflectionHelper.getPrivateValue(GuiContainer.class, gui, "ySize", "field_147000_g");
+        int y;
+        if (top >= 18) y = top - 17;
+        else if (top + ySize + 18 <= gui.height) y = top + ySize + 1;
+        else y = 1;
+        return new int[] { Math.max(0, left), y };
+    }
+
+    @SubscribeEvent
+    public void onAction(GuiScreenEvent.ActionPerformedEvent.Pre event) {
+        int id = event.button.id;
+        if (id < BTN_ENCODE || id > BTN_UPLOAD) return;
+        event.setCanceled(true);
+        List<Target> machines = BPData.knownTargets();
+        switch (id) {
+            case BTN_ENCODE -> {
+                if (EncodeRunner.running()) EncodeRunner.stop("cancelled.");
+                else EncodeRunner.start();
+            }
+            case BTN_PREV -> selectedMachine--;
+            case BTN_NEXT -> selectedMachine++;
+            case BTN_MACHINE -> {
+                Target m = selected(machines);
+                if (m != null && GuiScreen.isShiftKeyDown()) {
+                    BPData.unbind(m);
+                    Chat.info("Unbound " + m.longName() + ".");
+                }
+            }
+            case BTN_BIND -> {
+                if (lastHovered == null) Chat.warn("Hover over a pattern slot of the interface you want first.");
+                else bindSelected(lastHovered);
+            }
+            case BTN_UPLOAD -> {
+                if (event.gui instanceof GuiInterfaceTerminal gui) {
+                    if (!UploadRunner.running()) UploadRunner.start(gui);
+                }
+            }
+            default -> {}
+        }
+    }
+
+    @SubscribeEvent
+    public void onDraw(GuiScreenEvent.DrawScreenEvent.Pre event) {
+        if (!(event.gui instanceof GuiContainer)) return;
+        List<?> buttons = ReflectionHelper.getPrivateValue(GuiScreen.class, event.gui, "buttonList", "field_146292_n");
+        Target m = selected(BPData.knownTargets());
+        for (Object o : buttons) {
+            GuiButton b = (GuiButton) o;
+            switch (b.id) {
+                case BTN_ENCODE -> b.displayString = EncodeRunner.running() ? "Stop encoding"
+                    : "Encode queue (" + BPData.queue.size() + ")";
+                case BTN_MACHINE -> b.displayString = m == null ? "(no machines)"
+                    : (BPData.getBinding(m) != null ? EnumChatFormatting.GREEN : EnumChatFormatting.YELLOW)
+                        + trim(m.machine, 12)
+                        + EnumChatFormatting.GRAY
+                        + " c"
+                        + m.circuit;
+                case BTN_UPLOAD -> b.displayString = "Upload (" + BPData.pending.size() + ")";
+                case BTN_PREV, BTN_NEXT, BTN_BIND -> b.enabled = m != null;
+                default -> {}
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public void onDrawPost(GuiScreenEvent.DrawScreenEvent.Post event) {
+        if (!(event.gui instanceof GuiContainer gui)) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        String line = null;
+        if (gui instanceof GuiPatternTerm) {
+            line = EncodeRunner.status;
+        } else if (gui instanceof GuiInterfaceTerminal) {
+            Target m = selected(BPData.knownTargets());
+            if (UploadRunner.running() || !UploadRunner.status.isEmpty()) line = UploadRunner.status;
+            if (m != null) {
+                InterfaceRef ref = BPData.getBinding(m);
+                String bindText = ref == null
+                    ? "not bound - hover an interface's pattern slot and press "
+                        + Keyboard.getKeyName(BIND.getKeyCode())
+                        + " (or click Bind)"
+                    : "-> " + ref.describe();
+                String hover = lastHovered == null ? "" : "   [last hovered: " + trim(lastHovered.name, 24) + "]";
+                String l2 = EnumChatFormatting.GRAY + m.longName() + " " + bindText + hover;
+                mc.fontRenderer.drawStringWithShadow(l2, 2, gui.height - 10, 0xFFFFFF);
+                if (line == null || line.isEmpty()) return;
+                mc.fontRenderer.drawStringWithShadow(line, 2, gui.height - 20, 0xFFFFFF);
+                return;
+            }
+        }
+        if (line != null && !line.isEmpty()) mc.fontRenderer.drawStringWithShadow(line, 2, gui.height - 10, 0xFFFFFF);
+    }
+
+    private static Target selected(List<Target> machines) {
+        if (machines.isEmpty()) return null;
+        selectedMachine = Math.floorMod(selectedMachine, machines.size());
+        return machines.get(selectedMachine);
+    }
+
+    private static void bindSelected(InterfaceTerminalAccess.Entry entry) {
+        Target m = selected(BPData.knownTargets());
+        if (m == null) {
+            Chat.warn("No machines known yet. Queue some recipes first.");
+            return;
+        }
+        InterfaceRef ref = entry.toRef();
+        BPData.bind(
+            m,
+            new InterfaceRef(
+                ref.x,
+                ref.y,
+                ref.z,
+                ref.dim,
+                ref.side,
+                EnumChatFormatting.getTextWithoutFormattingCodes(ref.name)));
+        Chat.info(
+            "Bound " + m.longName()
+                + " to "
+                + BPData.getBinding(m)
+                    .describe()
+                + ".");
+    }
+
+    private static String trim(String s, int max) {
+        if (s == null) return "";
+        s = EnumChatFormatting.getTextWithoutFormattingCodes(s);
+        return s.length() <= max ? s : s.substring(0, max - 1) + "…";
+    }
+
+    // ---------------------------------------------------------------- NEI key hook (Pick key)
+
+    @Override
+    public boolean lastKeyTyped(GuiContainer gui, char keyChar, int keyID) {
+        if (keyID != PICK.getKeyCode() || keyID <= 0) return false;
+        BookmarkPicker.Result res = BookmarkPicker.pick(GuiScreen.isShiftKeyDown());
+        if (res.hoveredSomething) {
+            int added = BPData.addAll(res.recipes);
+            int dupes = res.recipes.size() - added;
+            int made = 0;
+            for (QueuedRecipe r : res.recipes) if (KnownPatterns.alreadyMadeBy(r) != null) made++;
+            Chat.info(
+                "Queued " + added
+                    + " recipe(s)"
+                    + (dupes > 0 ? ", " + dupes + " already queued" : "")
+                    + (made > 0 ? ", " + made + " already craftable (will be skipped)" : "")
+                    + (res.unresolved > 0 ? ", " + res.unresolved + " couldn't be found in NEI" : "")
+                    + ".");
+        }
+        openEditor(gui);
+        return true;
+    }
+
+    public static void openEditor(GuiContainer from) {
+        boolean backToInventory = from instanceof GuiInventory || from instanceof GuiContainerCreative;
+        Minecraft.getMinecraft()
+            .displayGuiScreen(new GuiQueueEditor(backToInventory));
+    }
+
+    @Override
+    public boolean keyTyped(GuiContainer gui, char keyChar, int keyCode) {
+        return false;
+    }
+
+    @Override
+    public void onKeyTyped(GuiContainer gui, char keyChar, int keyID) {}
+
+    @Override
+    public boolean mouseClicked(GuiContainer gui, int mousex, int mousey, int button) {
+        return false;
+    }
+
+    @Override
+    public void onMouseClicked(GuiContainer gui, int mousex, int mousey, int button) {}
+
+    @Override
+    public void onMouseUp(GuiContainer gui, int mousex, int mousey, int button) {}
+
+    @Override
+    public boolean mouseScrolled(GuiContainer gui, int mousex, int mousey, int scrolled) {
+        return false;
+    }
+
+    @Override
+    public void onMouseScrolled(GuiContainer gui, int mousex, int mousey, int scrolled) {}
+
+    @Override
+    public void onMouseDragged(GuiContainer gui, int mousex, int mousey, int button, long heldTime) {}
+}

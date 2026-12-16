@@ -1,0 +1,21 @@
+{
+	"modListVersion": 2,
+	"modList": [{
+		"modid": "${modId}",
+		"name": "${modName}",
+		"description": "Client-side helper: queue recipes from NEI bookmarks, encode them all in a Pattern Terminal, and upload patterns to the interfaces bound to each machine.",
+		"version": "${modVersion}",
+		"mcversion": "${minecraftVersion}",
+		"url": "",
+		"updateUrl": "",
+		"authorList": [],
+		"credits": "",
+		"logoFile": "",
+		"screenshots": [],
+		"parent": "",
+		"requiredMods": ["NotEnoughItems", "appliedenergistics2", "neenergistics"],
+		"dependencies": ["NotEnoughItems", "appliedenergistics2", "neenergistics"],
+		"dependants": [],
+		"useDependencyInformation": true
+	}]
+}
