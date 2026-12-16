@@ -1,4 +1,4 @@
-package com.batchpatterns.client;
+package com.nhfastencoder.client;
 
 import java.util.ArrayList;
 import java.util.List;

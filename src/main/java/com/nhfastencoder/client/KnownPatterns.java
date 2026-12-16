@@ -1,4 +1,4 @@
-package com.batchpatterns.client;
+package com.nhfastencoder.client;
 
 import java.util.HashMap;
 import java.util.List;
@@ -37,7 +37,7 @@ public final class KnownPatterns {
     private KnownPatterns() {}
 
     private static Map<String, String> world() {
-        return byWorld.computeIfAbsent(BPData.worldKey(), k -> new HashMap<>());
+        return byWorld.computeIfAbsent(ModData.worldKey(), k -> new HashMap<>());
     }
 
     // ---------------------------------------------------------------- keys
@@ -78,7 +78,7 @@ public final class KnownPatterns {
      * and waiting for upload. Null if it should be encoded (also when skipping is off or the recipe is forced).
      */
     public static String alreadyMadeBy(QueuedRecipe r) {
-        if (!BPConfig.skipExisting || r.forceEncode) return null;
+        if (!ModConfig.skipExisting || r.forceEncode) return null;
         return madeBy(r);
     }
 
@@ -88,7 +88,7 @@ public final class KnownPatterns {
         if (k.isEmpty()) return null;
         String by = world().get(k);
         if (by != null) return "already craftable (pattern for " + by + ")";
-        for (BPData.PendingPattern p : BPData.pending) {
+        for (ModData.PendingPattern p : ModData.pending) {
             if (k.equals(p.outputKey)) return "already encoded, waiting for upload";
         }
         return null;
@@ -119,7 +119,7 @@ public final class KnownPatterns {
         }
         Map<String, String> old = world();
         if (fresh.equals(old)) return false;
-        byWorld.put(BPData.worldKey(), fresh);
+        byWorld.put(ModData.worldKey(), fresh);
         return true;
     }
 

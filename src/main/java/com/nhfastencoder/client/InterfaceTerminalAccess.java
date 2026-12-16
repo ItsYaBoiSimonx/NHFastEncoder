@@ -1,4 +1,4 @@
-package com.batchpatterns.client;
+package com.nhfastencoder.client;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -9,7 +9,7 @@ import java.util.Map;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
 
-import com.batchpatterns.BatchPatterns;
+import com.nhfastencoder.NHFastEncoder;
 
 import appeng.client.gui.implementations.GuiInterfaceTerminal;
 
@@ -80,7 +80,7 @@ public final class InterfaceTerminalAccess {
             ready = true;
         } catch (Exception ex) {
             failed = true;
-            BatchPatterns.LOG.error("Interface Terminal layout not recognised; binding and upload are disabled", ex);
+            NHFastEncoder.LOG.error("Interface Terminal layout not recognised; binding and upload are disabled", ex);
         }
         return ready;
     }
@@ -102,7 +102,7 @@ public final class InterfaceTerminalAccess {
             Map<?, ?> map = (Map<?, ?>) fList.get(fMasterList.get(gui));
             for (Object o : map.values()) out.add(read(o));
         } catch (Exception ex) {
-            BatchPatterns.LOG.error("Could not read Interface Terminal entries", ex);
+            NHFastEncoder.LOG.error("Could not read Interface Terminal entries", ex);
         }
         return out;
     }

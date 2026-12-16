@@ -1,4 +1,4 @@
-package com.batchpatterns.client;
+package com.nhfastencoder.client;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -14,13 +14,13 @@ import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
-import com.batchpatterns.BatchPatterns;
+import com.nhfastencoder.NHFastEncoder;
 
 /**
  * Everything the addon remembers: the recipe queue, which machine each NEI recipe type goes to, which interface each
  * machine is bound to (per world/server), and encoded patterns still waiting to be uploaded.
  */
-public final class BPData {
+public final class ModData {
 
     /** An encoded pattern sitting in the player's inventory, waiting to go into its machine's interface. */
     public static class PendingPattern {
@@ -53,10 +53,10 @@ public final class BPData {
 
     private static File file;
 
-    private BPData() {}
+    private ModData() {}
 
     public static void init(File configDir) {
-        file = new File(configDir, "batchpatterns-data.dat");
+        file = new File(configDir, "nhfastencoder-data.dat");
         load();
     }
 
@@ -184,10 +184,10 @@ public final class BPData {
 
             File tmp = new File(file.getPath() + ".tmp");
             CompressedStreamTools.write(root, tmp);
-            if (file.exists() && !file.delete()) BatchPatterns.LOG.warn("Could not replace {}", file);
-            if (!tmp.renameTo(file)) BatchPatterns.LOG.warn("Could not save {}", file);
+            if (file.exists() && !file.delete()) NHFastEncoder.LOG.warn("Could not replace {}", file);
+            if (!tmp.renameTo(file)) NHFastEncoder.LOG.warn("Could not save {}", file);
         } catch (Exception e) {
-            BatchPatterns.LOG.error("Failed to save Batch Patterns data", e);
+            NHFastEncoder.LOG.error("Failed to save NHFastEncoder data", e);
         }
     }
 
@@ -231,7 +231,7 @@ public final class BPData {
                         pt.getString("outputKey")));
             }
         } catch (Exception e) {
-            BatchPatterns.LOG.error("Failed to load Batch Patterns data", e);
+            NHFastEncoder.LOG.error("Failed to load NHFastEncoder data", e);
         }
     }
 }

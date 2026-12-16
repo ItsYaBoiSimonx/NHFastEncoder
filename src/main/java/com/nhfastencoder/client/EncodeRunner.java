@@ -1,4 +1,4 @@
-package com.batchpatterns.client;
+package com.nhfastencoder.client;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -75,12 +75,12 @@ public final class EncodeRunner {
             Chat.warn("Open a Pattern Terminal first.");
             return;
         }
-        if (BPData.queue.isEmpty()) {
+        if (ModData.queue.isEmpty()) {
             Chat.warn("The queue is empty. Hover a bookmark group and press the Pick key (default Y).");
             return;
         }
         work.clear();
-        work.addAll(BPData.queue);
+        work.addAll(ModData.queue);
         inFlight.clear();
         seen = patternKinds(mc.thePlayer.inventory);
         next = 0;
@@ -108,7 +108,7 @@ public final class EncodeRunner {
     private static void finish(String reason) {
         running = false;
         draining = false;
-        BPData.save();
+        ModData.save();
         String summary = "Encoded " + encoded
             + " pattern(s)"
             + (skipped > 0 ? ", skipped " + skipped : "")
@@ -140,7 +140,7 @@ public final class EncodeRunner {
 
         collectArrivals(mc, inv);
 
-        if (!inFlight.isEmpty() && ticks - inFlight.get(0).sentTick > BPConfig.encodeTimeoutTicks) {
+        if (!inFlight.isEmpty() && ticks - inFlight.get(0).sentTick > ModConfig.encodeTimeoutTicks) {
             finish(
                 "no encoded pattern came back for " + Chat.label(inFlight.get(0).recipe)
                     + ". Are you out of blank patterns?");
@@ -152,10 +152,10 @@ public final class EncodeRunner {
         }
 
         int free = emptySlots(inv) - inFlight.size();
-        while (inFlight.size() < BPConfig.encodeInFlight && next < work.size()) {
+        while (inFlight.size() < ModConfig.encodeInFlight && next < work.size()) {
             QueuedRecipe r = work.get(next);
             if (alreadyMade(r)) {
-                BPData.queue.remove(r);
+                ModData.queue.remove(r);
                 alreadyMade++;
                 next++;
                 continue;
@@ -265,17 +265,17 @@ public final class EncodeRunner {
             if (inFlight.isEmpty()) break;
             accept(inFlight.get(0), a);
         }
-        BPData.save();
+        ModData.save();
     }
 
     private static void accept(InFlight f, ItemStack pattern) {
         inFlight.remove(f);
-        BPData.queue.remove(f.recipe);
+        ModData.queue.remove(f.recipe);
         NBTTagCompound tag = pattern.getTagCompound() == null ? new NBTTagCompound()
             : (NBTTagCompound) pattern.getTagCompound()
                 .copy();
-        BPData.pending.add(
-            new BPData.PendingPattern(
+        ModData.pending.add(
+            new ModData.PendingPattern(
                 tag,
                 f.recipe.machine,
                 f.recipe.circuit,
@@ -315,7 +315,7 @@ public final class EncodeRunner {
     /** True if the system can already make this recipe's main output, or another recipe for it is on its way. */
     private static boolean alreadyMade(QueuedRecipe r) {
         if (KnownPatterns.alreadyMadeBy(r) != null) return true;
-        if (!BPConfig.skipExisting || r.forceEncode) return false;
+        if (!ModConfig.skipExisting || r.forceEncode) return false;
         String k = KnownPatterns.key(r.displayStack());
         for (InFlight f : inFlight) {
             if (k.equals(KnownPatterns.key(f.recipe.displayStack()))) return true;

@@ -1,4 +1,4 @@
-package com.batchpatterns.client;
+package com.nhfastencoder.client;
 
 import java.util.List;
 
@@ -28,8 +28,8 @@ import cpw.mods.fml.relauncher.ReflectionHelper;
  */
 public class ClientEvents implements IContainerInputHandler {
 
-    public static final KeyBinding PICK = new KeyBinding("key.batchpatterns.pick", Keyboard.KEY_Y, "Batch Patterns");
-    public static final KeyBinding BIND = new KeyBinding("key.batchpatterns.bind", Keyboard.KEY_B, "Batch Patterns");
+    public static final KeyBinding PICK = new KeyBinding("key.nhfastencoder.pick", Keyboard.KEY_Y, "NHFastEncoder");
+    public static final KeyBinding BIND = new KeyBinding("key.nhfastencoder.bind", Keyboard.KEY_B, "NHFastEncoder");
 
     private static final int BTN_ENCODE = 0x5BA0;
     private static final int BTN_PREV = 0x5BA1;
@@ -59,7 +59,7 @@ public class ClientEvents implements IContainerInputHandler {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.currentScreen instanceof GuiInterfaceTerminal gui) {
             // Keep the list of what the system can already craft up to date while the terminal is open.
-            if (scanTimer++ % 20 == 5 && KnownPatterns.scan(gui)) BPData.save();
+            if (scanTimer++ % 20 == 5 && KnownPatterns.scan(gui)) ModData.save();
             InterfaceTerminalAccess.Entry h = InterfaceTerminalAccess.hovered(gui);
             if (h != null) lastHovered = h;
             // Polled rather than typed, because AE2's terminal does not pass every key on.
@@ -109,7 +109,7 @@ public class ClientEvents implements IContainerInputHandler {
         int id = event.button.id;
         if (id < BTN_ENCODE || id > BTN_UPLOAD) return;
         event.setCanceled(true);
-        List<Target> machines = BPData.knownTargets();
+        List<Target> machines = ModData.knownTargets();
         switch (id) {
             case BTN_ENCODE -> {
                 if (EncodeRunner.running()) EncodeRunner.stop("cancelled.");
@@ -120,7 +120,7 @@ public class ClientEvents implements IContainerInputHandler {
             case BTN_MACHINE -> {
                 Target m = selected(machines);
                 if (m != null && GuiScreen.isShiftKeyDown()) {
-                    BPData.unbind(m);
+                    ModData.unbind(m);
                     Chat.info("Unbound " + m.longName() + ".");
                 }
             }
@@ -141,19 +141,19 @@ public class ClientEvents implements IContainerInputHandler {
     public void onDraw(GuiScreenEvent.DrawScreenEvent.Pre event) {
         if (!(event.gui instanceof GuiContainer)) return;
         List<?> buttons = ReflectionHelper.getPrivateValue(GuiScreen.class, event.gui, "buttonList", "field_146292_n");
-        Target m = selected(BPData.knownTargets());
+        Target m = selected(ModData.knownTargets());
         for (Object o : buttons) {
             GuiButton b = (GuiButton) o;
             switch (b.id) {
                 case BTN_ENCODE -> b.displayString = EncodeRunner.running() ? "Stop encoding"
-                    : "Encode queue (" + BPData.queue.size() + ")";
+                    : "Encode queue (" + ModData.queue.size() + ")";
                 case BTN_MACHINE -> b.displayString = m == null ? "(no machines)"
-                    : (BPData.getBinding(m) != null ? EnumChatFormatting.GREEN : EnumChatFormatting.YELLOW)
+                    : (ModData.getBinding(m) != null ? EnumChatFormatting.GREEN : EnumChatFormatting.YELLOW)
                         + trim(m.machine, 12)
                         + EnumChatFormatting.GRAY
                         + " c"
                         + m.circuit;
-                case BTN_UPLOAD -> b.displayString = "Upload (" + BPData.pending.size() + ")";
+                case BTN_UPLOAD -> b.displayString = "Upload (" + ModData.pending.size() + ")";
                 case BTN_PREV, BTN_NEXT, BTN_BIND -> b.enabled = m != null;
                 default -> {}
             }
@@ -168,10 +168,10 @@ public class ClientEvents implements IContainerInputHandler {
         if (gui instanceof GuiPatternTerm) {
             line = EncodeRunner.status;
         } else if (gui instanceof GuiInterfaceTerminal) {
-            Target m = selected(BPData.knownTargets());
+            Target m = selected(ModData.knownTargets());
             if (UploadRunner.running() || !UploadRunner.status.isEmpty()) line = UploadRunner.status;
             if (m != null) {
-                InterfaceRef ref = BPData.getBinding(m);
+                InterfaceRef ref = ModData.getBinding(m);
                 String bindText = ref == null
                     ? "not bound - hover an interface's pattern slot and press "
                         + Keyboard.getKeyName(BIND.getKeyCode())
@@ -195,13 +195,13 @@ public class ClientEvents implements IContainerInputHandler {
     }
 
     private static void bindSelected(InterfaceTerminalAccess.Entry entry) {
-        Target m = selected(BPData.knownTargets());
+        Target m = selected(ModData.knownTargets());
         if (m == null) {
             Chat.warn("No machines known yet. Queue some recipes first.");
             return;
         }
         InterfaceRef ref = entry.toRef();
-        BPData.bind(
+        ModData.bind(
             m,
             new InterfaceRef(
                 ref.x,
@@ -213,7 +213,7 @@ public class ClientEvents implements IContainerInputHandler {
         Chat.info(
             "Bound " + m.longName()
                 + " to "
-                + BPData.getBinding(m)
+                + ModData.getBinding(m)
                     .describe()
                 + ".");
     }
@@ -231,7 +231,7 @@ public class ClientEvents implements IContainerInputHandler {
         if (keyID != PICK.getKeyCode() || keyID <= 0) return false;
         BookmarkPicker.Result res = BookmarkPicker.pick(GuiScreen.isShiftKeyDown());
         if (res.hoveredSomething) {
-            int added = BPData.addAll(res.recipes);
+            int added = ModData.addAll(res.recipes);
             int dupes = res.recipes.size() - added;
             int made = 0;
             for (QueuedRecipe r : res.recipes) if (KnownPatterns.alreadyMadeBy(r) != null) made++;

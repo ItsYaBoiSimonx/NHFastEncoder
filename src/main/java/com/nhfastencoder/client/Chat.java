@@ -1,4 +1,4 @@
-package com.batchpatterns.client;
+package com.nhfastencoder.client;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.ChatComponentText;
@@ -9,11 +9,11 @@ public final class Chat {
     private Chat() {}
 
     public static void info(String msg) {
-        send(EnumChatFormatting.AQUA + "[Batch Patterns] " + EnumChatFormatting.RESET + msg);
+        send(EnumChatFormatting.AQUA + "[NHFastEncoder] " + EnumChatFormatting.RESET + msg);
     }
 
     public static void warn(String msg) {
-        send(EnumChatFormatting.GOLD + "[Batch Patterns] " + EnumChatFormatting.YELLOW + msg);
+        send(EnumChatFormatting.GOLD + "[NHFastEncoder] " + EnumChatFormatting.YELLOW + msg);
     }
 
     private static void send(String msg) {

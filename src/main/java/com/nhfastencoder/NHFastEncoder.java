@@ -1,4 +1,4 @@
-package com.batchpatterns;
+package com.nhfastencoder;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -12,18 +12,18 @@ import cpw.mods.fml.common.event.FMLPreInitializationEvent;
  * Client-only addon. acceptableRemoteVersions = "*" lets you join servers that don't have it.
  */
 @Mod(
-    modid = BatchPatterns.MODID,
-    name = "Batch Patterns",
+    modid = NHFastEncoder.MODID,
+    name = "NHFastEncoder",
     version = Tags.VERSION,
     acceptedMinecraftVersions = "[1.7.10]",
     acceptableRemoteVersions = "*",
     dependencies = "required-after:NotEnoughItems;required-after:appliedenergistics2;required-after:neenergistics")
-public class BatchPatterns {
+public class NHFastEncoder {
 
-    public static final String MODID = "batchpatterns";
+    public static final String MODID = "nhfastencoder";
     public static final Logger LOG = LogManager.getLogger(MODID);
 
-    @SidedProxy(clientSide = "com.batchpatterns.ClientProxy", serverSide = "com.batchpatterns.CommonProxy")
+    @SidedProxy(clientSide = "com.nhfastencoder.ClientProxy", serverSide = "com.nhfastencoder.CommonProxy")
     public static CommonProxy proxy;
 
     @Mod.EventHandler

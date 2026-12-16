@@ -1,4 +1,4 @@
-package com.batchpatterns.client;
+package com.nhfastencoder.client;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -90,11 +90,11 @@ public class GuiQueueEditor extends GuiScreen {
     private int rowAt(int my) {
         if (my < top || my >= top + visibleRows * ROW_H) return -1;
         int i = scroll + (my - top) / ROW_H;
-        return i < BPData.queue.size() ? i : -1;
+        return i < ModData.queue.size() ? i : -1;
     }
 
     private void clampScroll() {
-        scroll = Math.max(0, Math.min(scroll, BPData.queue.size() - visibleRows));
+        scroll = Math.max(0, Math.min(scroll, ModData.queue.size() - visibleRows));
     }
 
     // ------------------------------------------------------------------ drawing
@@ -103,11 +103,11 @@ public class GuiQueueEditor extends GuiScreen {
     public void drawScreen(int mx, int my, float partial) {
         drawDefaultBackground();
         tooltip = null;
-        List<QueuedRecipe> q = BPData.queue;
+        List<QueuedRecipe> q = ModData.queue;
 
         drawCenteredString(
             fontRendererObj,
-            "Batch Patterns - " + q.size() + " recipe(s) queued",
+            "NHFastEncoder - " + q.size() + " recipe(s) queued",
             width / 2,
             8,
             0xFFFFFF);
@@ -157,7 +157,7 @@ public class GuiQueueEditor extends GuiScreen {
         if (editing == r && machineField != null) {
             machineField.drawTextBox();
         } else {
-            boolean bound = BPData.getBinding(r.target()) != null;
+            boolean bound = ModData.getBinding(r.target()) != null;
             boolean over = in(mx, my, bx, cy, MACHINE_W, 16);
             drawRect(bx, cy, bx + MACHINE_W, cy + 16, over ? 0xFF555555 : 0xFF333333);
             String c = "c" + r.circuit;
@@ -175,7 +175,7 @@ public class GuiQueueEditor extends GuiScreen {
                         + (r.circuit == 0 ? " (also used when the recipe has none)" : ""));
                 t.add(EnumChatFormatting.GRAY + "The circuit picks the interface; it isn't put in the pattern.");
                 t.add(EnumChatFormatting.GRAY + "NEI recipe type: " + r.recipeName);
-                InterfaceRef ref = BPData.getBinding(r.target());
+                InterfaceRef ref = ModData.getBinding(r.target());
                 t.add(
                     ref == null ? EnumChatFormatting.YELLOW + "Not bound to an interface yet"
                         : EnumChatFormatting.GREEN + "Uploads to " + ref.describe());
@@ -201,7 +201,7 @@ public class GuiQueueEditor extends GuiScreen {
 
         // arrow
         int ox = outputsX(r);
-        boolean forced = r.forceEncode && BPConfig.skipExisting && KnownPatterns.madeBy(r) != null;
+        boolean forced = r.forceEncode && ModConfig.skipExisting && KnownPatterns.madeBy(r) != null;
         fontRendererObj.drawString(forced ? "=>" : "->", ox - 14, cy + 4, forced ? 0xFFAA00 : 0xAAAAAA);
 
         // outputs
@@ -334,25 +334,25 @@ public class GuiQueueEditor extends GuiScreen {
 
         int row = rowAt(my);
         if (row < 0 || button != 0) return;
-        QueuedRecipe r = BPData.queue.get(row);
+        QueuedRecipe r = ModData.queue.get(row);
         int y = top + (row - scroll) * ROW_H;
         int cy = y + 2;
 
         if (in(mx, my, left, y, REMOVE_W, ROW_H - 2)) {
-            BPData.queue.remove(row);
+            ModData.queue.remove(row);
             clampScroll();
-            BPData.save();
+            ModData.save();
             return;
         }
         int rx = inputsX() - 2;
         if (KnownPatterns.alreadyMadeBy(r) != null && in(mx, my, rx, y, multX() - 4 - rx, ROW_H - 2)) {
             r.forceEncode = true;
-            BPData.save();
+            ModData.save();
             return;
         }
         if (r.forceEncode && in(mx, my, outputsX(r) - 14, cy, 12, 16)) {
             r.forceEncode = false;
-            BPData.save();
+            ModData.save();
             return;
         }
         if (in(mx, my, machineX(), cy, MACHINE_W, 16)) {
@@ -363,7 +363,7 @@ public class GuiQueueEditor extends GuiScreen {
         for (int i = 0; i < outputsCount(r); i++) {
             if (in(mx, my, ox + i * ICON, cy, 16, 16)) {
                 r.outputEnabled.set(i, !r.outputEnabled.get(i));
-                BPData.save();
+                ModData.save();
                 return;
             }
         }
@@ -376,7 +376,7 @@ public class GuiQueueEditor extends GuiScreen {
 
     private void changeMult(QueuedRecipe r, int delta) {
         r.multiplier = Math.max(1, Math.min(1_000_000, r.multiplier + delta));
-        BPData.save();
+        ModData.save();
     }
 
     @Override
@@ -387,8 +387,8 @@ public class GuiQueueEditor extends GuiScreen {
         int mx = Mouse.getEventX() * width / mc.displayWidth;
         int my = height - Mouse.getEventY() * height / mc.displayHeight - 1;
         int row = rowAt(my);
-        if (row >= 0 && mx >= multX() && !BPData.queue.get(row).crafting) {
-            changeMult(BPData.queue.get(row), (wheel > 0 ? 1 : -1) * (isShiftKeyDown() ? 10 : 1));
+        if (row >= 0 && mx >= multX() && !ModData.queue.get(row).crafting) {
+            changeMult(ModData.queue.get(row), (wheel > 0 ? 1 : -1) * (isShiftKeyDown() ? 10 : 1));
         } else {
             scroll += wheel > 0 ? -1 : 1;
             clampScroll();
@@ -407,7 +407,7 @@ public class GuiQueueEditor extends GuiScreen {
         if (editing != null && machineField != null) {
             String t = machineField.getText()
                 .trim();
-            if (!t.isEmpty() && !t.equals(editing.machine)) BPData.setMachine(editing, t);
+            if (!t.isEmpty() && !t.equals(editing.machine)) ModData.setMachine(editing, t);
         }
         editing = null;
         machineField = null;
@@ -442,8 +442,8 @@ public class GuiQueueEditor extends GuiScreen {
             close();
         } else if (b.id == 1) {
             if (isShiftKeyDown()) {
-                BPData.queue.clear();
-                BPData.save();
+                ModData.queue.clear();
+                ModData.save();
                 scroll = 0;
             } else {
                 b.displayString = "Shift-click to clear";
@@ -466,6 +466,6 @@ public class GuiQueueEditor extends GuiScreen {
     public void onGuiClosed() {
         Keyboard.enableRepeatEvents(false);
         commitEdit();
-        BPData.save();
+        ModData.save();
     }
 }

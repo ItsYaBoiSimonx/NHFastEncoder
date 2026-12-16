@@ -1,4 +1,4 @@
-package com.batchpatterns;
+package com.nhfastencoder;
 
 import cpw.mods.fml.common.event.FMLInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;

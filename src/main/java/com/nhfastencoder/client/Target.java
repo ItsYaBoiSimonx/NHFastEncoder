@@ -1,4 +1,4 @@
-package com.batchpatterns.client;
+package com.nhfastencoder.client;
 
 /**
  * Where a pattern goes: a machine plus the programmed circuit that machine is set to. Interfaces are bound per target,

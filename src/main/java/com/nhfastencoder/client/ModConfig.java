@@ -1,11 +1,11 @@
-package com.batchpatterns.client;
+package com.nhfastencoder.client;
 
 import java.io.File;
 
 import net.minecraftforge.common.config.Configuration;
 
-/** Timing and filtering settings, stored in config/batchpatterns.cfg. */
-public final class BPConfig {
+/** Timing and filtering settings, stored in config/nhfastencoder.cfg. */
+public final class ModConfig {
 
     public static int encodeInFlight = 8;
     public static int encodeTimeoutTicks = 40;
@@ -13,7 +13,7 @@ public final class BPConfig {
     public static boolean dropNonConsumables = true;
     public static boolean skipExisting = true;
 
-    private BPConfig() {}
+    private ModConfig() {}
 
     public static void load(File file) {
         Configuration cfg = new Configuration(file);

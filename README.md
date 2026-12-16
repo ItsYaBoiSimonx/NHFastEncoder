@@ -1,4 +1,4 @@
-# Batch Patterns (GTNH 2.9 client-side addon)
+# NHFastEncoder (GTNH 2.9 client-side addon)
 
 Queue recipes from NEI bookmarks, edit them once, then encode them all in a Pattern Terminal and
 upload each pattern to the interface bound to its machine. Client-side only: works on servers
@@ -37,8 +37,8 @@ upload. A recipe is skipped when its main output (its first output that isn't dr
 list. Items are compared by item and damage, fluids by fluid. Turn it off with `skipExisting` in the
 config. Open the Interface Terminal once before encoding so the list is current.
 
-Keys are under Controls > Batch Patterns; timings are in `config/batchpatterns.cfg`.
+Keys are under Controls > NHFastEncoder; timings are in `config/nhfastencoder.cfg`.
 
 ## Build
 
-`./gradlew build` → `build/libs/batchpatterns-<version>.jar`
+`./gradlew build` → `build/libs/nhfastencoder-<version>.jar`

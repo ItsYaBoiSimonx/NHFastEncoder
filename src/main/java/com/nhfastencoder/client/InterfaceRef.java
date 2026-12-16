@@ -1,4 +1,4 @@
-package com.batchpatterns.client;
+package com.nhfastencoder.client;
 
 import net.minecraft.nbt.NBTTagCompound;
 

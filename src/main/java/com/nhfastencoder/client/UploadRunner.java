@@ -1,4 +1,4 @@
-package com.batchpatterns.client;
+package com.nhfastencoder.client;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -32,9 +32,9 @@ public final class UploadRunner {
     }
 
     private static State state = State.IDLE;
-    private static final List<BPData.PendingPattern> jobs = new ArrayList<>();
+    private static final List<ModData.PendingPattern> jobs = new ArrayList<>();
     private static final Map<Long, Set<Integer>> usedSlots = new HashMap<>();
-    private static BPData.PendingPattern current;
+    private static ModData.PendingPattern current;
     private static int currentSlotNumber, targetSlot, timer, uploaded, failed;
     private static long targetEntry;
     public static String status = "";
@@ -55,8 +55,8 @@ public final class UploadRunner {
         uploaded = 0;
         failed = 0;
         Set<String> unbound = new java.util.TreeSet<>();
-        for (BPData.PendingPattern p : BPData.pending) {
-            if (BPData.getBinding(p.target()) == null) unbound.add(
+        for (ModData.PendingPattern p : ModData.pending) {
+            if (ModData.getBinding(p.target()) == null) unbound.add(
                 p.target()
                     .shortName());
             else jobs.add(p);
@@ -76,7 +76,7 @@ public final class UploadRunner {
     private static void finish(String reason) {
         state = State.IDLE;
         current = null;
-        BPData.save();
+        ModData.save();
         String summary = "Uploaded " + uploaded + " pattern(s)" + (failed > 0 ? ", " + failed + " failed" : "") + ".";
         status = summary;
         if (reason == null) Chat.info(summary);
@@ -110,10 +110,10 @@ public final class UploadRunner {
                 int invIndex = findPattern(inv, current);
                 if (invIndex < 0) {
                     // Used or moved elsewhere already; forget it.
-                    BPData.pending.remove(current);
+                    ModData.pending.remove(current);
                     return;
                 }
-                InterfaceRef ref = BPData.getBinding(current.target());
+                InterfaceRef ref = ModData.getBinding(current.target());
                 InterfaceTerminalAccess.Entry entry = InterfaceTerminalAccess.find(gui, ref);
                 if (entry == null) {
                     Chat.warn(
@@ -125,7 +125,7 @@ public final class UploadRunner {
                 if (entry.holds(current.patternTag)) {
                     // AE2 refuses a pattern an interface already has; skip it now instead of waiting for the refusal.
                     Chat.warn(current.label + " is already in its interface; left in your inventory.");
-                    BPData.pending.remove(current);
+                    ModData.pending.remove(current);
                     failed++;
                     return;
                 }
@@ -151,13 +151,13 @@ public final class UploadRunner {
                 mc.playerController.windowClick(c.windowId, currentSlotNumber, 0, 0, mc.thePlayer);
                 NetworkHandler.instance.sendToServer(
                     new PacketInventoryAction(InventoryAction.PICKUP_OR_SET_DOWN, targetSlot, targetEntry));
-                timer = BPConfig.uploadTimeoutTicks;
+                timer = ModConfig.uploadTimeoutTicks;
                 state = State.CONFIRM;
                 status = "Uploading " + current.label;
             }
             case CONFIRM -> {
                 if (inv.getItemStack() == null) {
-                    BPData.pending.remove(current);
+                    ModData.pending.remove(current);
                     KnownPatterns.add(current.outputKey, current.label);
                     uploaded++;
                     state = State.PICK;
@@ -174,7 +174,7 @@ public final class UploadRunner {
         }
     }
 
-    private static int findPattern(InventoryPlayer inv, BPData.PendingPattern p) {
+    private static int findPattern(InventoryPlayer inv, ModData.PendingPattern p) {
         for (int i = 0; i < inv.mainInventory.length; i++) {
             ItemStack s = inv.mainInventory[i];
             if (EncodeRunner.isEncodedPattern(s) && s.getTagCompound() != null

@@ -1,4 +1,4 @@
-package com.batchpatterns.client;
+package com.nhfastencoder.client;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -43,7 +43,7 @@ public final class RecipeCapture {
         }
 
         if (r.outputs.isEmpty() || r.inputs.isEmpty()) return null;
-        r.machine = BPData.defaultMachine(r.handlerName, r.recipeName);
+        r.machine = ModData.defaultMachine(r.handlerName, r.recipeName);
         return r;
     }
 
@@ -109,7 +109,7 @@ public final class RecipeCapture {
             }
             long amount = StackInfo.getAmount(ps.item != null ? ps.item : s);
             if (amount <= 0) {
-                if (BPConfig.dropNonConsumables) continue;
+                if (ModConfig.dropNonConsumables) continue;
                 amount = 1;
             }
             if (merge && mergeInto(r, s, amount)) continue;
