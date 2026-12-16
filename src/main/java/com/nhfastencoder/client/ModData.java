@@ -50,6 +50,8 @@ public final class ModData {
     /** world key -> (machine + circuit -> interface) */
     private static final Map<String, Map<Target, InterfaceRef>> bindings = new HashMap<>();
     public static final List<PendingPattern> pending = new ArrayList<>();
+    /** world key -> auto-bind guesses the player denied ("x,y,z,dim,side|machine|circuit") */
+    private static final Map<String, java.util.Set<String>> denied = new HashMap<>();
 
     private static File file;
 
@@ -128,6 +130,28 @@ public final class ModData {
         save();
     }
 
+    // ---- denied auto-bind guesses ----
+
+    private static String denyKey(InterfaceRef ref, Target t) {
+        return ref.x + "," + ref.y + "," + ref.z + "," + ref.dim + "," + ref.side + "|" + t.machine + "|" + t.circuit;
+    }
+
+    public static boolean isDenied(InterfaceRef ref, Target t) {
+        java.util.Set<String> s = denied.get(worldKey());
+        return s != null && s.contains(denyKey(ref, t));
+    }
+
+    public static void deny(InterfaceRef ref, Target t) {
+        denied.computeIfAbsent(worldKey(), k -> new java.util.HashSet<>())
+            .add(denyKey(ref, t));
+    }
+
+    /** Forgets every denied guess for this world. Returns how many there were. */
+    public static int clearDenied() {
+        java.util.Set<String> s = denied.remove(worldKey());
+        return s == null ? 0 : s.size();
+    }
+
     /** Every machine + circuit worth offering when binding: from the queue, pending patterns and existing bindings. */
     public static List<Target> knownTargets() {
         TreeSet<Target> set = new TreeSet<>();
@@ -181,6 +205,13 @@ public final class ModData {
             }
             root.setTag("pending", pend);
             root.setTag("known", KnownPatterns.writeNBT());
+            NBTTagCompound den = new NBTTagCompound();
+            for (Map.Entry<String, java.util.Set<String>> w : denied.entrySet()) {
+                NBTTagList l = new NBTTagList();
+                for (String k : w.getValue()) l.appendTag(new net.minecraft.nbt.NBTTagString(k));
+                den.setTag(w.getKey(), l);
+            }
+            root.setTag("denied", den);
 
             File tmp = new File(file.getPath() + ".tmp");
             CompressedStreamTools.write(root, tmp);
@@ -218,6 +249,13 @@ public final class ModData {
             }
 
             KnownPatterns.readNBT(root.getCompoundTag("known"));
+            NBTTagCompound den = root.getCompoundTag("denied");
+            for (Object o : den.func_150296_c()) {
+                NBTTagList l = den.getTagList((String) o, 8);
+                java.util.Set<String> s = new java.util.HashSet<>();
+                for (int i = 0; i < l.tagCount(); i++) s.add(l.getStringTagAt(i));
+                denied.put((String) o, s);
+            }
 
             NBTTagList pend = root.getTagList("pending", 10);
             for (int i = 0; i < pend.tagCount(); i++) {

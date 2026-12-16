@@ -37,6 +37,7 @@ public class ClientEvents implements IContainerInputHandler {
     private static final int BTN_NEXT = 0x5BA3;
     private static final int BTN_BIND = 0x5BA4;
     private static final int BTN_UPLOAD = 0x5BA5;
+    private static final int BTN_AUTO = 0x5BA6;
 
     private static int selectedMachine;
     private static InterfaceTerminalAccess.Entry lastHovered;
@@ -82,13 +83,14 @@ public class ClientEvents implements IContainerInputHandler {
             int[] p = place(gui, 120, true);
             event.buttonList.add(new GuiButton(BTN_ENCODE, p[0], p[1], 120, 16, ""));
         } else if (gui instanceof GuiInterfaceTerminal) {
-            int[] p = place(gui, 16 + 110 + 16 + 46 + 64, false);
+            int[] p = place(gui, 16 + 110 + 16 + 46 + 64 + 60, false);
             int x = p[0], y = p[1];
             event.buttonList.add(new GuiButton(BTN_PREV, x, y, 16, 16, "<"));
             event.buttonList.add(new GuiButton(BTN_MACHINE, x + 16, y, 110, 16, ""));
             event.buttonList.add(new GuiButton(BTN_NEXT, x + 126, y, 16, 16, ">"));
             event.buttonList.add(new GuiButton(BTN_BIND, x + 142, y, 46, 16, "Bind"));
             event.buttonList.add(new GuiButton(BTN_UPLOAD, x + 188, y, 64, 16, ""));
+            event.buttonList.add(new GuiButton(BTN_AUTO, x + 252, y, 60, 16, "Auto-bind"));
         }
     }
 
@@ -111,7 +113,7 @@ public class ClientEvents implements IContainerInputHandler {
     @SubscribeEvent
     public void onAction(GuiScreenEvent.ActionPerformedEvent.Pre event) {
         int id = event.button.id;
-        if (id < BTN_ENCODE || id > BTN_UPLOAD) return;
+        if (id < BTN_ENCODE || id > BTN_AUTO) return;
         event.setCanceled(true);
         List<Target> machines = ModData.knownTargets();
         switch (id) {
@@ -137,6 +139,21 @@ public class ClientEvents implements IContainerInputHandler {
                     if (!UploadRunner.running()) UploadRunner.start(gui);
                 }
             }
+            case BTN_AUTO -> {
+                if (!(event.gui instanceof GuiInterfaceTerminal gui)) return;
+                if (GuiScreen.isShiftKeyDown()) {
+                    int n = ModData.clearDenied();
+                    ModData.save();
+                    Chat.info("Auto-bind: forgot " + n + " denied guess(es) for this world.");
+                } else if (UploadRunner.running()) {
+                    Chat.warn("Wait for the upload to finish first.");
+                } else if (!InterfaceTerminalAccess.available()) {
+                    Chat.warn("This AE2 version's Interface Terminal isn't supported, so auto-bind is disabled.");
+                } else {
+                    Minecraft.getMinecraft()
+                        .displayGuiScreen(new GuiAutoBind(gui, AutoBind.suggest(gui)));
+                }
+            }
             default -> {}
         }
     }
@@ -159,6 +176,7 @@ public class ClientEvents implements IContainerInputHandler {
                         + m.circuit;
                 case BTN_UPLOAD -> b.displayString = "Upload (" + ModData.pending.size() + ")";
                 case BTN_PREV, BTN_NEXT, BTN_BIND -> b.enabled = m != null;
+                case BTN_AUTO -> b.enabled = !UploadRunner.running();
                 default -> {}
             }
         }

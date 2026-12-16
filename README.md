@@ -25,6 +25,11 @@ Built against NEI 2.8.145-GTNH, AE2 rv3-beta-1073-GTNH, NotEnoughEnergistics 1.7
 4. **Bind** (once per machine and circuit). Open the Interface Terminal, pick e.g. `LCR c3` with `<` `>`,
    hover a pattern slot of the interface for that machine and press **B** (or hover it, then click
    **Bind**). Shift-click the machine name to unbind. Bindings are saved per world/server.
+   **Or let it guess:** click **Auto-bind** in the Interface Terminal. It reads interface names
+   like `LCR [3]` (Large Chemical Reactor, circuit 3) or `Mixing [2]` (Mixer, circuit 2) and lists
+   its guesses. Say **Yes** or **No** to each (click the machine to switch between guesses), then
+   **Apply**. A name without a circuit means circuit 0; `[3]`, `(3)`, `#3` and `c3` all work.
+   Denied guesses aren't offered again; Shift-click Auto-bind to forget them.
 5. **Upload.** In the Interface Terminal click **Upload (N)**: each pattern goes into a free
    slot of its machine's interface.
 
