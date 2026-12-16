@@ -79,10 +79,10 @@ public class ClientEvents implements IContainerInputHandler {
     public void onInitGui(GuiScreenEvent.InitGuiEvent.Post event) {
         if (!(event.gui instanceof GuiContainer gui)) return;
         if (gui instanceof GuiPatternTerm) {
-            int[] p = place(gui, 120);
+            int[] p = place(gui, 120, true);
             event.buttonList.add(new GuiButton(BTN_ENCODE, p[0], p[1], 120, 16, ""));
         } else if (gui instanceof GuiInterfaceTerminal) {
-            int[] p = place(gui, 16 + 110 + 16 + 46 + 64);
+            int[] p = place(gui, 16 + 110 + 16 + 46 + 64, false);
             int x = p[0], y = p[1];
             event.buttonList.add(new GuiButton(BTN_PREV, x, y, 16, 16, "<"));
             event.buttonList.add(new GuiButton(BTN_MACHINE, x + 16, y, 110, 16, ""));
@@ -92,14 +92,18 @@ public class ClientEvents implements IContainerInputHandler {
         }
     }
 
-    /** Above the GUI if there is room, otherwise below it, otherwise at the top of the screen. */
-    private static int[] place(GuiContainer gui, int width) {
+    /**
+     * Below (or above) the GUI if there is room, otherwise on the other side, otherwise at the top of the screen.
+     */
+    private static int[] place(GuiContainer gui, int width, boolean preferBelow) {
         int left = ReflectionHelper.getPrivateValue(GuiContainer.class, gui, "guiLeft", "field_147003_i");
         int top = ReflectionHelper.getPrivateValue(GuiContainer.class, gui, "guiTop", "field_147009_r");
         int ySize = ReflectionHelper.getPrivateValue(GuiContainer.class, gui, "ySize", "field_147000_g");
+        boolean roomAbove = top >= 18;
+        boolean roomBelow = top + ySize + 18 <= gui.height;
         int y;
-        if (top >= 18) y = top - 17;
-        else if (top + ySize + 18 <= gui.height) y = top + ySize + 1;
+        if (preferBelow ? roomBelow : !roomAbove && roomBelow) y = top + ySize + 1;
+        else if (roomAbove) y = top - 17;
         else y = 1;
         return new int[] { Math.max(0, left), y };
     }
@@ -166,6 +170,19 @@ public class ClientEvents implements IContainerInputHandler {
         Minecraft mc = Minecraft.getMinecraft();
         String line = null;
         if (gui instanceof GuiPatternTerm) {
+            // Next to the Encode button, so it never runs underneath it.
+            List<?> buttons = ReflectionHelper.getPrivateValue(GuiScreen.class, gui, "buttonList", "field_146292_n");
+            for (Object o : buttons) {
+                GuiButton b = (GuiButton) o;
+                if (b.id == BTN_ENCODE && !EncodeRunner.status.isEmpty()) {
+                    mc.fontRenderer.drawStringWithShadow(
+                        EncodeRunner.status,
+                        b.xPosition + b.width + 4,
+                        b.yPosition + 4,
+                        0xFFFFFF);
+                    return;
+                }
+            }
             line = EncodeRunner.status;
         } else if (gui instanceof GuiInterfaceTerminal) {
             Target m = selected(ModData.knownTargets());
