@@ -64,8 +64,8 @@ public final class AutoBind {
     /** "LCR [3]", "LCR (3)", "LCR {3}", "LCR #3", "LCR [c3]" */
     private static final Pattern BRACKETED = Pattern
         .compile("^(.*?)\\s*(?:[\\[({]\\s*(?:c(?:ircuit)?\\s*)?(\\d{1,2})\\s*[\\])}]|#\\s*(\\d{1,2}))\\s*$");
-    /** "LCR c3", "LCR circuit 3" */
-    private static final Pattern SUFFIXED = Pattern.compile("^(.*?)\\s+c(?:ircuit)?\\s*(\\d{1,2})\\s*$");
+    /** "LCR c3", "LCR circuit 3", "LCR 3" */
+    private static final Pattern SUFFIXED = Pattern.compile("^(.*?)\\s+(c(?:ircuit)?\\s*)?(\\d{1,2})\\s*$");
 
     private AutoBind() {}
 
@@ -82,8 +82,11 @@ public final class AutoBind {
                 .trim(), clampCircuit(num) };
         }
         m = SUFFIXED.matcher(n);
-        if (m.matches()) return new Object[] { m.group(1)
-            .trim(), clampCircuit(m.group(2)) };
+        // A bare trailing number is the circuit too ("EBF 2"), but only if it can be one (0-24).
+        if (m.matches() && (m.group(2) != null || Integer.parseInt(m.group(3)) <= 24)) {
+            return new Object[] { m.group(1)
+                .trim(), clampCircuit(m.group(3)) };
+        }
         return new Object[] { n, 0 };
     }
 
@@ -138,12 +141,12 @@ public final class AutoBind {
         return p >= 3 && p * 10 >= min * 6 ? 60 : 0; // "mixing" / "mixer"
     }
 
-    /** Lower-case words, without bare numbers (so "EBF 2" still means EBF). */
+    /** Lower-case words. Numbers count: a number left in the name has to be in the machine's name too. */
     private static String[] words(String s) {
         List<String> out = new ArrayList<>();
         for (String w : s.toLowerCase(Locale.ROOT)
             .split("[^a-z0-9]+")) {
-            if (!w.isEmpty() && !w.matches("\\d+")) out.add(w);
+            if (!w.isEmpty()) out.add(w);
         }
         return out.toArray(new String[0]);
     }
