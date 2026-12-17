@@ -12,6 +12,7 @@ public final class ModConfig {
     public static int uploadTimeoutTicks = 40;
     public static boolean dropNonConsumables = true;
     public static boolean skipExisting = true;
+    public static int buttonGap = 100;
 
     private ModConfig() {}
 
@@ -53,6 +54,13 @@ public final class ModConfig {
             "recipes",
             skipExisting,
             "Skip recipes whose main output your system can already craft (as seen in the Interface Terminal), or that are encoded and waiting for upload. You can still force single recipes in the queue editor.");
+        buttonGap = cfg.getInt(
+            "buttonGap",
+            "gui",
+            buttonGap,
+            0,
+            400,
+            "Space between the terminal's left edge and the column of NHFastEncoder buttons, in GUI pixels. If the screen is too narrow the gap shrinks, and if there's still no room the buttons go below/above the terminal.");
         if (stale || cfg.hasChanged()) cfg.save();
     }
 }

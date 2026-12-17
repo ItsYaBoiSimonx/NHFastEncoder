@@ -80,18 +80,49 @@ public class ClientEvents implements IContainerInputHandler {
     public void onInitGui(GuiScreenEvent.InitGuiEvent.Post event) {
         if (!(event.gui instanceof GuiContainer gui)) return;
         if (gui instanceof GuiPatternTerm) {
-            int[] p = place(gui, 120, true);
+            int[] p = placeLeft(gui, 120, 16);
+            if (p == null) p = place(gui, 120, true);
             event.buttonList.add(new GuiButton(BTN_ENCODE, p[0], p[1], 120, 16, ""));
         } else if (gui instanceof GuiInterfaceTerminal) {
-            int[] p = place(gui, 16 + 110 + 16 + 46 + 64 + 60, false);
-            int x = p[0], y = p[1];
-            event.buttonList.add(new GuiButton(BTN_PREV, x, y, 16, 16, "<"));
-            event.buttonList.add(new GuiButton(BTN_MACHINE, x + 16, y, 110, 16, ""));
-            event.buttonList.add(new GuiButton(BTN_NEXT, x + 126, y, 16, 16, ">"));
-            event.buttonList.add(new GuiButton(BTN_BIND, x + 142, y, 46, 16, "Bind"));
-            event.buttonList.add(new GuiButton(BTN_UPLOAD, x + 188, y, 64, 16, ""));
-            event.buttonList.add(new GuiButton(BTN_AUTO, x + 252, y, 60, 16, "Auto-bind"));
+            int[] p = placeLeft(gui, 142, 16 + 18 * 3);
+            if (p != null) {
+                // A column left of the terminal.
+                int x = p[0], y = p[1];
+                event.buttonList.add(new GuiButton(BTN_PREV, x, y, 16, 16, "<"));
+                event.buttonList.add(new GuiButton(BTN_MACHINE, x + 16, y, 110, 16, ""));
+                event.buttonList.add(new GuiButton(BTN_NEXT, x + 126, y, 16, 16, ">"));
+                event.buttonList.add(new GuiButton(BTN_BIND, x, y + 18, 142, 16, "Bind"));
+                event.buttonList.add(new GuiButton(BTN_UPLOAD, x, y + 36, 142, 16, ""));
+                event.buttonList.add(new GuiButton(BTN_AUTO, x, y + 54, 142, 16, "Auto-bind"));
+            } else {
+                // Not enough room on the left: one row above (or below) the terminal.
+                p = place(gui, 16 + 110 + 16 + 46 + 64 + 60, false);
+                int x = p[0], y = p[1];
+                event.buttonList.add(new GuiButton(BTN_PREV, x, y, 16, 16, "<"));
+                event.buttonList.add(new GuiButton(BTN_MACHINE, x + 16, y, 110, 16, ""));
+                event.buttonList.add(new GuiButton(BTN_NEXT, x + 126, y, 16, 16, ">"));
+                event.buttonList.add(new GuiButton(BTN_BIND, x + 142, y, 46, 16, "Bind"));
+                event.buttonList.add(new GuiButton(BTN_UPLOAD, x + 188, y, 64, 16, ""));
+                event.buttonList.add(new GuiButton(BTN_AUTO, x + 252, y, 60, 16, "Auto-bind"));
+            }
         }
+    }
+
+    /**
+     * To the left of the GUI, {@link ModConfig#buttonGap} pixels away from it and level with its top. The gap shrinks
+     * on narrow screens, but not below 20 pixels, so AE2's own side buttons stay clear; null if it won't fit.
+     */
+    private static int[] placeLeft(GuiContainer gui, int width, int height) {
+        int left = ReflectionHelper.getPrivateValue(GuiContainer.class, gui, "guiLeft", "field_147003_i");
+        int top = ReflectionHelper.getPrivateValue(GuiContainer.class, gui, "guiTop", "field_147009_r");
+        int gap = ModConfig.buttonGap;
+        int x = left - gap - width;
+        if (x < 2) {
+            x = 2;
+            if (left - width - x < Math.min(gap, 20)) return null;
+        }
+        int y = Math.max(0, Math.min(top, gui.height - height));
+        return new int[] { x, y };
     }
 
     /**
@@ -190,9 +221,20 @@ public class ClientEvents implements IContainerInputHandler {
         if (gui instanceof GuiPatternTerm) {
             // Next to the Encode button, so it never runs underneath it.
             List<?> buttons = ReflectionHelper.getPrivateValue(GuiScreen.class, gui, "buttonList", "field_146292_n");
+            int guiLeft = ReflectionHelper.getPrivateValue(GuiContainer.class, gui, "guiLeft", "field_147003_i");
             for (Object o : buttons) {
                 GuiButton b = (GuiButton) o;
                 if (b.id == BTN_ENCODE && !EncodeRunner.status.isEmpty()) {
+                    if (b.xPosition + b.width <= guiLeft) {
+                        // Button is left of the terminal: wrap the status underneath it, within the gap.
+                        int w = Math.max(b.width, guiLeft - b.xPosition - 4);
+                        int ty = b.yPosition + b.height + 3;
+                        for (Object s : mc.fontRenderer.listFormattedStringToWidth(EncodeRunner.status, w)) {
+                            mc.fontRenderer.drawStringWithShadow((String) s, b.xPosition, ty, 0xFFFFFF);
+                            ty += 10;
+                        }
+                        return;
+                    }
                     mc.fontRenderer.drawStringWithShadow(
                         EncodeRunner.status,
                         b.xPosition + b.width + 4,

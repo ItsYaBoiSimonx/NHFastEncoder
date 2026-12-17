@@ -20,7 +20,7 @@ Built against NEI 2.8.145-GTNH, AE2 rv3-beta-1073-GTNH, NotEnoughEnergistics 1.7
      It is read from the recipe automatically and decides which interface the pattern goes to.
    - rows marked **Skipped** make something your system can already craft. Click one to encode
      it anyway; click its orange `=>` to skip it again.
-3. **Encode.** Open a Pattern Terminal (any kind) and click **Encode queue (N)** above it.
+3. **Encode.** Open a Pattern Terminal (any kind) and click **Encode queue (N)** to its left.
    Patterns go to your inventory. It stops if blank patterns or inventory space run out.
 4. **Bind** (once per machine and circuit). Open the Interface Terminal, pick e.g. `LCR c3` with `<` `>`,
    hover a pattern slot of the interface for that machine and press **B** (or hover it, then click
@@ -42,7 +42,9 @@ upload. A recipe is skipped when its main output (its first output that isn't dr
 list. Items are compared by item and damage, fluids by fluid. Turn it off with `skipExisting` in the
 config. Open the Interface Terminal once before encoding so the list is current.
 
-Keys are under Controls > NHFastEncoder; timings are in `config/nhfastencoder.cfg`.
+Keys are under Controls > NHFastEncoder; timings are in `config/nhfastencoder.cfg`. The buttons sit in a
+column 100px left of each terminal; change the gap with `buttonGap` there. On a screen too narrow for that,
+the gap shrinks, and failing that the buttons go below/above the terminal.
 
 ## Build
 
