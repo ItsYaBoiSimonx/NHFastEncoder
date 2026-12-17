@@ -42,6 +42,14 @@ public final class InterfaceTerminalAccess {
             return false;
         }
 
+        public int freeSlots(java.util.Set<Integer> reserved) {
+            int n = 0;
+            for (int i = 0; i < numSlots && i < inv.getSizeInventory(); i++) {
+                if (!reserved.contains(i) && inv.getStackInSlot(i) == null) n++;
+            }
+            return n;
+        }
+
         public int firstFreeSlot(java.util.Set<Integer> reserved) {
             for (int i = 0; i < numSlots && i < inv.getSizeInventory(); i++) {
                 if (reserved.contains(i)) continue;

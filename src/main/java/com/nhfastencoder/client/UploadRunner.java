@@ -34,6 +34,7 @@ public final class UploadRunner {
     private static State state = State.IDLE;
     private static final List<ModData.PendingPattern> jobs = new ArrayList<>();
     private static final Map<Long, Set<Integer>> usedSlots = new HashMap<>();
+    private static final Set<String> warnedMissing = new HashSet<>();
     private static ModData.PendingPattern current;
     private static int currentSlotNumber, targetSlot, timer, uploaded, failed;
     private static long targetEntry;
@@ -52,11 +53,12 @@ public final class UploadRunner {
         }
         jobs.clear();
         usedSlots.clear();
+        warnedMissing.clear();
         uploaded = 0;
         failed = 0;
         Set<String> unbound = new java.util.TreeSet<>();
         for (ModData.PendingPattern p : ModData.pending) {
-            if (ModData.getBinding(p.target()) == null) unbound.add(
+            if (!ModData.isBound(p.target())) unbound.add(
                 p.target()
                     .shortName());
             else jobs.add(p);
@@ -113,31 +115,57 @@ public final class UploadRunner {
                     ModData.pending.remove(current);
                     return;
                 }
-                InterfaceRef ref = ModData.getBinding(current.target());
-                InterfaceTerminalAccess.Entry entry = InterfaceTerminalAccess.find(gui, ref);
+                // A machine can have several interfaces: the pattern goes into the one with the most free slots, so
+                // they fill up evenly.
+                List<InterfaceTerminalAccess.Entry> entries = new ArrayList<>();
+                for (InterfaceRef ref : ModData.getBindings(current.target())) {
+                    InterfaceTerminalAccess.Entry e = InterfaceTerminalAccess.find(gui, ref);
+                    if (e != null) entries.add(e);
+                    else if (warnedMissing.add(ref.describe())) Chat.warn(
+                        "Interface " + ref.describe()
+                            + " (bound to "
+                            + current.target()
+                                .shortName()
+                            + ") isn't in this terminal.");
+                }
+                if (entries.isEmpty()) {
+                    failed++;
+                    return;
+                }
+                InterfaceTerminalAccess.Entry entry = null;
+                int most = 0;
+                for (InterfaceTerminalAccess.Entry e : entries) {
+                    if (e.holds(current.patternTag)) {
+                        // AE2 refuses a pattern an interface already has; skip it now instead of waiting.
+                        Chat.warn(
+                            current.label + " is already in "
+                                + e.toRef()
+                                    .describe()
+                                + "; left in your inventory.");
+                        ModData.pending.remove(current);
+                        failed++;
+                        return;
+                    }
+                    int n = e.freeSlots(usedSlots.computeIfAbsent(e.id, k -> new HashSet<>()));
+                    if (n > most) {
+                        most = n;
+                        entry = e;
+                    }
+                }
                 if (entry == null) {
                     Chat.warn(
-                        "Interface for " + current.target()
-                            .shortName() + " (" + ref.describe() + ") isn't in this terminal.");
+                        (entries.size() == 1 ? "The interface" : "All " + entries.size() + " interfaces") + " for "
+                            + current.target()
+                                .shortName()
+                            + (entries.size() == 1 ? " is" : " are")
+                            + " full; "
+                            + current.label
+                            + " stays in your inventory.");
                     failed++;
                     return;
                 }
-                if (entry.holds(current.patternTag)) {
-                    // AE2 refuses a pattern an interface already has; skip it now instead of waiting for the refusal.
-                    Chat.warn(current.label + " is already in its interface; left in your inventory.");
-                    ModData.pending.remove(current);
-                    failed++;
-                    return;
-                }
-                Set<Integer> reserved = usedSlots.computeIfAbsent(entry.id, k -> new HashSet<>());
+                Set<Integer> reserved = usedSlots.get(entry.id);
                 int free = entry.firstFreeSlot(reserved);
-                if (free < 0) {
-                    Chat.warn(
-                        "Interface for " + current.target()
-                            .shortName() + " is full; " + current.label + " stays in your inventory.");
-                    failed++;
-                    return;
-                }
                 Slot slot = playerSlot(c, inv, invIndex);
                 if (slot == null) {
                     finish("couldn't find your inventory in this terminal.");

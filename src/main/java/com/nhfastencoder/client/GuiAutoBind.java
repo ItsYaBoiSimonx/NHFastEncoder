@@ -182,23 +182,32 @@ public class GuiAutoBind extends GuiScreen {
         String note = note(s);
         if (note != null) {
             int nw = left + w - noteX() - 2;
-            drawString(fontRendererObj, fontRendererObj.trimStringToWidth(note, nw), noteX(), cy + 4, 0xFFFF55);
-            if (in(mx, my, noteX(), cy, nw, 16)) tip(mx, my, note);
+            drawString(fontRendererObj, fontRendererObj.trimStringToWidth(note, nw), noteX(), cy + 4, 0xAAAAAA);
+            if (in(mx, my, noteX(), cy, nw, 16)) tip(
+                mx,
+                my,
+                t.longName() + " " + note,
+                EnumChatFormatting.GRAY + "A machine can have several interfaces;",
+                EnumChatFormatting.GRAY + "uploads go to whichever has the most free slots.");
         }
     }
 
-    /** Why the player might want to look twice at a guess, or null. */
+    /**
+     * How many other interfaces this machine + circuit would share patterns with (already bound, or accepted in another
+     * row), or null if none. A machine may have any number of interfaces; uploads spread across them.
+     */
     private String note(AutoBind.Suggestion s) {
         Target t = s.target();
+        int others = ModData.getBindings(t)
+            .size();
         for (AutoBind.Suggestion o : rows()) {
             if (o != s && o.state == AutoBind.State.ACCEPT
                 && o.target()
-                    .equals(t))
-                return "taken by another row";
+                    .equals(t)
+                && !ModData.isBoundTo(t, o.ref)) others++;
         }
-        InterfaceRef cur = ModData.getBinding(t);
-        if (cur != null && !AutoBind.same(cur, s.ref)) return "replaces " + cur.describe();
-        return null;
+        if (others == 0) return null;
+        return "+ " + others + " other interface" + (others == 1 ? "" : "s");
     }
 
     private void box(int x, int y, int bw, String text, boolean on, int onColor, int mx, int my) {
@@ -243,16 +252,8 @@ public class GuiAutoBind extends GuiScreen {
         }
     }
 
-    /** Accepting a guess un-accepts any other row aimed at the same machine + circuit: only one can be bound. */
     private void setState(AutoBind.Suggestion s, AutoBind.State state) {
         s.state = state;
-        if (state != AutoBind.State.ACCEPT) return;
-        for (AutoBind.Suggestion o : rows()) {
-            if (o != s && o.state == AutoBind.State.ACCEPT
-                && o.target()
-                    .equals(s.target()))
-                o.state = AutoBind.State.UNDECIDED;
-        }
     }
 
     @Override

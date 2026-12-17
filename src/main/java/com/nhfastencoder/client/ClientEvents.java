@@ -157,8 +157,10 @@ public class ClientEvents implements IContainerInputHandler {
             case BTN_MACHINE -> {
                 Target m = selected(machines);
                 if (m != null && GuiScreen.isShiftKeyDown()) {
+                    int n = ModData.getBindings(m)
+                        .size();
                     ModData.unbind(m);
-                    Chat.info("Unbound " + m.longName() + ".");
+                    Chat.info("Unbound " + m.longName() + " from " + n + " interface(s).");
                 }
             }
             case BTN_BIND -> {
@@ -200,8 +202,7 @@ public class ClientEvents implements IContainerInputHandler {
                 case BTN_ENCODE -> b.displayString = EncodeRunner.running() ? "Stop encoding"
                     : "Encode queue (" + ModData.queue.size() + ")";
                 case BTN_MACHINE -> b.displayString = m == null ? "(no machines)"
-                    : (ModData.getBinding(m) != null ? EnumChatFormatting.GREEN : EnumChatFormatting.YELLOW)
-                        + trim(m.machine, 12)
+                    : (ModData.isBound(m) ? EnumChatFormatting.GREEN : EnumChatFormatting.YELLOW) + trim(m.machine, 12)
                         + EnumChatFormatting.GRAY
                         + " c"
                         + m.circuit;
@@ -248,12 +249,15 @@ public class ClientEvents implements IContainerInputHandler {
             Target m = selected(ModData.knownTargets());
             if (UploadRunner.running() || !UploadRunner.status.isEmpty()) line = UploadRunner.status;
             if (m != null) {
-                InterfaceRef ref = ModData.getBinding(m);
-                String bindText = ref == null
+                String bound = ModData.describeBindings(m);
+                String bindText = bound == null
                     ? "not bound - hover an interface's pattern slot and press "
                         + Keyboard.getKeyName(BIND.getKeyCode())
                         + " (or click Bind)"
-                    : "-> " + ref.describe();
+                    : "-> " + bound
+                        + " ("
+                        + Keyboard.getKeyName(BIND.getKeyCode())
+                        + " on another interface adds it, on a bound one removes it)";
                 String hover = lastHovered == null ? "" : "   [last hovered: " + trim(lastHovered.name, 24) + "]";
                 String l2 = EnumChatFormatting.GRAY + m.longName() + " " + bindText + hover;
                 mc.fontRenderer.drawStringWithShadow(l2, 2, gui.height - 10, 0xFFFFFF);
@@ -278,21 +282,27 @@ public class ClientEvents implements IContainerInputHandler {
             return;
         }
         InterfaceRef ref = entry.toRef();
-        ModData.bind(
-            m,
-            new InterfaceRef(
-                ref.x,
-                ref.y,
-                ref.z,
-                ref.dim,
-                ref.side,
-                EnumChatFormatting.getTextWithoutFormattingCodes(ref.name)));
-        Chat.info(
-            "Bound " + m.longName()
-                + " to "
-                + ModData.getBinding(m)
-                    .describe()
-                + ".");
+        ref = new InterfaceRef(
+            ref.x,
+            ref.y,
+            ref.z,
+            ref.dim,
+            ref.side,
+            EnumChatFormatting.getTextWithoutFormattingCodes(ref.name));
+        // A machine can have several interfaces: binding adds this one, and binding a bound one again removes it.
+        if (ModData.isBoundTo(m, ref)) {
+            ModData.unbind(m, ref);
+            Chat.info("Removed " + ref.describe() + " from " + m.longName() + count(m) + ".");
+        } else {
+            ModData.bind(m, ref);
+            Chat.info("Bound " + m.longName() + " to " + ref.describe() + count(m) + ".");
+        }
+    }
+
+    private static String count(Target m) {
+        int n = ModData.getBindings(m)
+            .size();
+        return n == 1 ? "" : " (" + n + " interfaces now)";
     }
 
     private static String trim(String s, int max) {

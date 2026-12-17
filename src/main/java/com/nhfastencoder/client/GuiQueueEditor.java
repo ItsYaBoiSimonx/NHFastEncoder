@@ -157,7 +157,7 @@ public class GuiQueueEditor extends GuiScreen {
         if (editing == r && machineField != null) {
             machineField.drawTextBox();
         } else {
-            boolean bound = ModData.getBinding(r.target()) != null;
+            boolean bound = ModData.isBound(r.target());
             boolean over = in(mx, my, bx, cy, MACHINE_W, 16);
             drawRect(bx, cy, bx + MACHINE_W, cy + 16, over ? 0xFF555555 : 0xFF333333);
             String c = "c" + r.circuit;
@@ -175,10 +175,16 @@ public class GuiQueueEditor extends GuiScreen {
                         + (r.circuit == 0 ? " (also used when the recipe has none)" : ""));
                 t.add(EnumChatFormatting.GRAY + "The circuit picks the interface; it isn't put in the pattern.");
                 t.add(EnumChatFormatting.GRAY + "NEI recipe type: " + r.recipeName);
-                InterfaceRef ref = ModData.getBinding(r.target());
-                t.add(
-                    ref == null ? EnumChatFormatting.YELLOW + "Not bound to an interface yet"
-                        : EnumChatFormatting.GREEN + "Uploads to " + ref.describe());
+                List<InterfaceRef> refs = ModData.getBindings(r.target());
+                if (refs.isEmpty()) t.add(EnumChatFormatting.YELLOW + "Not bound to an interface yet");
+                else if (refs.size() == 1) t.add(
+                    EnumChatFormatting.GREEN + "Uploads to "
+                        + refs.get(0)
+                            .describe());
+                else {
+                    t.add(EnumChatFormatting.GREEN + "Uploads to one of " + refs.size() + " interfaces:");
+                    for (InterfaceRef ref : refs) t.add(EnumChatFormatting.GRAY + "  " + ref.describe());
+                }
                 t.add(EnumChatFormatting.GRAY + "Click to rename. Applies to every recipe of this type.");
                 tip(mx, my, t);
             }

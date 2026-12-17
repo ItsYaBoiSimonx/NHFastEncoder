@@ -2,6 +2,7 @@ package com.nhfastencoder.client;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -47,8 +48,8 @@ public final class ModData {
 
     public static final List<QueuedRecipe> queue = new ArrayList<>();
     public static final Map<String, String> machineByHandler = new HashMap<>();
-    /** world key -> (machine + circuit -> interface) */
-    private static final Map<String, Map<Target, InterfaceRef>> bindings = new HashMap<>();
+    /** world key -> (machine + circuit -> interfaces; a machine can be fed by several) */
+    private static final Map<String, Map<Target, List<InterfaceRef>>> bindings = new HashMap<>();
     public static final List<PendingPattern> pending = new ArrayList<>();
     /** world key -> auto-bind guesses the player denied ("x,y,z,dim,side|machine|circuit") */
     private static final Map<String, java.util.Set<String>> denied = new HashMap<>();
@@ -112,22 +113,61 @@ public final class ModData {
         return sd != null ? "mp:" + sd.serverIP : "unknown";
     }
 
-    private static Map<Target, InterfaceRef> worldBindings() {
+    private static Map<Target, List<InterfaceRef>> worldBindings() {
         return bindings.computeIfAbsent(worldKey(), k -> new LinkedHashMap<>());
     }
 
-    public static InterfaceRef getBinding(Target target) {
-        return worldBindings().get(target);
+    /** Every interface bound to this machine + circuit, in the order they were bound; empty if none. */
+    public static List<InterfaceRef> getBindings(Target target) {
+        List<InterfaceRef> l = worldBindings().get(target);
+        return l == null ? Collections.emptyList() : Collections.unmodifiableList(l);
     }
 
-    public static void bind(Target target, InterfaceRef ref) {
-        worldBindings().put(target, ref);
+    public static boolean isBound(Target target) {
+        return !getBindings(target).isEmpty();
+    }
+
+    public static boolean isBoundTo(Target target, InterfaceRef ref) {
+        for (InterfaceRef r : getBindings(target)) if (AutoBind.same(r, ref)) return true;
+        return false;
+    }
+
+    /** Adds an interface to this machine + circuit. Returns false if it was already bound (its name is refreshed). */
+    public static boolean bind(Target target, InterfaceRef ref) {
+        List<InterfaceRef> l = worldBindings().computeIfAbsent(target, k -> new ArrayList<>());
+        boolean added = true;
+        for (int i = 0; i < l.size(); i++) {
+            if (AutoBind.same(l.get(i), ref)) {
+                l.set(i, ref);
+                added = false;
+            }
+        }
+        if (added) l.add(ref);
         save();
+        return added;
     }
 
+    /** Removes every interface bound to this machine + circuit. */
     public static void unbind(Target target) {
         worldBindings().remove(target);
         save();
+    }
+
+    /** Removes one interface from this machine + circuit. */
+    public static void unbind(Target target, InterfaceRef ref) {
+        List<InterfaceRef> l = worldBindings().get(target);
+        if (l == null) return;
+        l.removeIf(r -> AutoBind.same(r, ref));
+        if (l.isEmpty()) worldBindings().remove(target);
+        save();
+    }
+
+    /** "name @ x, y, z" for one interface, "N interfaces" for several, null for none. */
+    public static String describeBindings(Target target) {
+        List<InterfaceRef> l = getBindings(target);
+        if (l.isEmpty()) return null;
+        return l.size() == 1 ? l.get(0)
+            .describe() : l.size() + " interfaces";
     }
 
     // ---- denied auto-bind guesses ----
@@ -176,17 +216,19 @@ public final class ModData {
             root.setTag("machineByHandler", mh);
 
             NBTTagList worlds = new NBTTagList();
-            for (Map.Entry<String, Map<Target, InterfaceRef>> w : bindings.entrySet()) {
+            for (Map.Entry<String, Map<Target, List<InterfaceRef>>> w : bindings.entrySet()) {
                 NBTTagCompound wt = new NBTTagCompound();
                 wt.setString("world", w.getKey());
                 NBTTagList list = new NBTTagList();
-                for (Map.Entry<Target, InterfaceRef> b : w.getValue()
+                // One entry per interface: a machine with several interfaces appears several times.
+                for (Map.Entry<Target, List<InterfaceRef>> b : w.getValue()
                     .entrySet()) {
-                    NBTTagCompound bt = b.getValue()
-                        .writeNBT();
-                    bt.setString("machine", b.getKey().machine);
-                    bt.setInteger("circuit", b.getKey().circuit);
-                    list.appendTag(bt);
+                    for (InterfaceRef ref : b.getValue()) {
+                        NBTTagCompound bt = ref.writeNBT();
+                        bt.setString("machine", b.getKey().machine);
+                        bt.setInteger("circuit", b.getKey().circuit);
+                        list.appendTag(bt);
+                    }
                 }
                 wt.setTag("bindings", list);
                 worlds.appendTag(wt);
@@ -238,12 +280,15 @@ public final class ModData {
             NBTTagList worlds = root.getTagList("worlds", 10);
             for (int i = 0; i < worlds.tagCount(); i++) {
                 NBTTagCompound wt = worlds.getCompoundTagAt(i);
-                Map<Target, InterfaceRef> map = new LinkedHashMap<>();
+                Map<Target, List<InterfaceRef>> map = new LinkedHashMap<>();
                 NBTTagList list = wt.getTagList("bindings", 10);
                 for (int j = 0; j < list.tagCount(); j++) {
                     NBTTagCompound bt = list.getCompoundTagAt(j);
                     // Bindings from before circuits were tracked have no "circuit" and load as circuit 0.
-                    map.put(new Target(bt.getString("machine"), bt.getInteger("circuit")), InterfaceRef.readNBT(bt));
+                    map.computeIfAbsent(
+                        new Target(bt.getString("machine"), bt.getInteger("circuit")),
+                        k -> new ArrayList<>())
+                        .add(InterfaceRef.readNBT(bt));
                 }
                 bindings.put(wt.getString("world"), map);
             }

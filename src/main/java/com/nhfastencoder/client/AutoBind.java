@@ -222,8 +222,7 @@ public final class AutoBind {
                 res.denied++;
                 continue;
             }
-            InterfaceRef bound = ModData.getBinding(new Target(options.get(0), circuit));
-            if (bound != null && same(bound, ref)) {
+            if (ModData.isBoundTo(new Target(options.get(0), circuit), ref)) {
                 res.alreadyBound++;
                 continue;
             }

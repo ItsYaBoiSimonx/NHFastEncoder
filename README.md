@@ -24,7 +24,9 @@ Built against NEI 2.8.145-GTNH, AE2 rv3-beta-1073-GTNH, NotEnoughEnergistics 1.7
    Patterns go to your inventory. It stops if blank patterns or inventory space run out.
 4. **Bind** (once per machine and circuit). Open the Interface Terminal, pick e.g. `LCR c3` with `<` `>`,
    hover a pattern slot of the interface for that machine and press **B** (or hover it, then click
-   **Bind**). Shift-click the machine name to unbind. Bindings are saved per world/server.
+   **Bind**). A machine can have several interfaces: bind each one the same way, and uploads go to
+   whichever has the most free slots. Pressing **B** on an interface that is already bound removes it;
+   Shift-click the machine name to unbind all of them. Bindings are saved per world/server.
    **Or let it guess:** click **Auto-bind** in the Interface Terminal. It reads interface names
    like `LCR [3]` (Large Chemical Reactor, circuit 3) or `Mixing [2]` (Mixer, circuit 2) and lists
    its guesses. Say **Yes** or **No** to each (click the machine to switch between guesses), then
