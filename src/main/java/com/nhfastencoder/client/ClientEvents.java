@@ -3,6 +3,7 @@ package com.nhfastencoder.client;
 import java.util.List;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.inventory.GuiContainer;
@@ -13,6 +14,8 @@ import net.minecraft.util.EnumChatFormatting;
 import net.minecraftforge.client.event.GuiScreenEvent;
 
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
+import org.lwjgl.opengl.GL11;
 
 import appeng.client.gui.implementations.GuiInterfaceTerminal;
 import appeng.client.gui.implementations.GuiPatternTerm;
@@ -40,8 +43,9 @@ public class ClientEvents implements IContainerInputHandler {
     private static final int BTN_AUTO = 0x5BA6;
 
     private static int selectedMachine;
-    private static InterfaceTerminalAccess.Entry lastHovered;
-    private static boolean bindWasDown;
+    /** The interface clicked in the Interface Terminal's list; Bind binds it. */
+    private static InterfaceRef selectedIface;
+    private static boolean bindWasDown, clickWasDown;
     private static int scanTimer;
 
     public static void registerKeys() {
@@ -61,15 +65,20 @@ public class ClientEvents implements IContainerInputHandler {
         if (mc.currentScreen instanceof GuiInterfaceTerminal gui) {
             // Keep the list of what the system can already craft up to date while the terminal is open.
             if (scanTimer++ % 20 == 5 && KnownPatterns.scan(gui)) ModData.save();
-            InterfaceTerminalAccess.Entry h = InterfaceTerminalAccess.hovered(gui);
-            if (h != null) lastHovered = h;
             // Polled rather than typed, because AE2's terminal does not pass every key on.
             boolean down = BIND.getKeyCode() > 0 && Keyboard.isKeyDown(BIND.getKeyCode());
-            if (down && !bindWasDown && h != null) bindSelected(h);
+            if (down && !bindWasDown) {
+                // The interface under the mouse, otherwise the selected one.
+                InterfaceTerminalAccess.Entry h = InterfaceTerminalAccess.hovered(gui);
+                if (h == null) h = InterfaceTerminalAccess.find(gui, selectedIface);
+                if (h != null) bindSelected(h);
+            }
             bindWasDown = down;
         } else {
-            lastHovered = null;
+            // Auto-bind returns to the same terminal, so keep the selection while it is open.
+            if (!(mc.currentScreen instanceof GuiAutoBind)) selectedIface = null;
             bindWasDown = false;
+            clickWasDown = false;
             scanTimer = 0;
         }
     }
@@ -164,8 +173,11 @@ public class ClientEvents implements IContainerInputHandler {
                 }
             }
             case BTN_BIND -> {
-                if (lastHovered == null) Chat.warn("Hover over a pattern slot of the interface you want first.");
-                else bindSelected(lastHovered);
+                InterfaceTerminalAccess.Entry e = event.gui instanceof GuiInterfaceTerminal gui
+                    ? InterfaceTerminalAccess.find(gui, selectedIface)
+                    : null;
+                if (e == null) Chat.warn("Click the interface you want in the list first.");
+                else bindSelected(e);
             }
             case BTN_UPLOAD -> {
                 if (event.gui instanceof GuiInterfaceTerminal gui) {
@@ -194,6 +206,7 @@ public class ClientEvents implements IContainerInputHandler {
     @SubscribeEvent
     public void onDraw(GuiScreenEvent.DrawScreenEvent.Pre event) {
         if (!(event.gui instanceof GuiContainer)) return;
+        if (event.gui instanceof GuiInterfaceTerminal gui) InterfaceTerminalAccess.resetPositions(gui);
         List<?> buttons = ReflectionHelper.getPrivateValue(GuiScreen.class, event.gui, "buttonList", "field_146292_n");
         Target m = selected(ModData.knownTargets());
         for (Object o : buttons) {
@@ -245,21 +258,20 @@ public class ClientEvents implements IContainerInputHandler {
                 }
             }
             line = EncodeRunner.status;
-        } else if (gui instanceof GuiInterfaceTerminal) {
+        } else if (gui instanceof GuiInterfaceTerminal term) {
+            selectAndHighlight(term, event.mouseX, event.mouseY);
             Target m = selected(ModData.knownTargets());
             if (UploadRunner.running() || !UploadRunner.status.isEmpty()) line = UploadRunner.status;
             if (m != null) {
                 String bound = ModData.describeBindings(m);
-                String bindText = bound == null
-                    ? "not bound - hover an interface's pattern slot and press "
-                        + Keyboard.getKeyName(BIND.getKeyCode())
-                        + " (or click Bind)"
-                    : "-> " + bound
-                        + " ("
-                        + Keyboard.getKeyName(BIND.getKeyCode())
-                        + " on another interface adds it, on a bound one removes it)";
-                String hover = lastHovered == null ? "" : "   [last hovered: " + trim(lastHovered.name, 24) + "]";
-                String l2 = EnumChatFormatting.GRAY + m.longName() + " " + bindText + hover;
+                String bindText = bound == null ? "not bound - click an interface in the list, then Bind"
+                    : "-> " + bound + " (Bind on another interface adds it, on a bound one removes it)";
+                String sel = selectedIface == null ? ""
+                    : "   [selected: " + trim(
+                        selectedIface.name.isEmpty() ? selectedIface.x + ", " + selectedIface.y + ", " + selectedIface.z
+                            : selectedIface.name,
+                        24) + "]";
+                String l2 = EnumChatFormatting.GRAY + m.longName() + " " + bindText + sel;
                 mc.fontRenderer.drawStringWithShadow(l2, 2, gui.height - 10, 0xFFFFFF);
                 if (line == null || line.isEmpty()) return;
                 mc.fontRenderer.drawStringWithShadow(line, 2, gui.height - 20, 0xFFFFFF);
@@ -267,6 +279,43 @@ public class ClientEvents implements IContainerInputHandler {
             }
         }
         if (line != null && !line.isEmpty()) mc.fontRenderer.drawStringWithShadow(line, 2, gui.height - 10, 0xFFFFFF);
+    }
+
+    /**
+     * Selects the interface under the mouse when the left button goes down over the list, and outlines the selected
+     * one. Polled rather than hooked: AE2 handles clicks on pattern slots itself and passes nothing on, and the click
+     * still does whatever AE2 does with it.
+     */
+    private static void selectAndHighlight(GuiInterfaceTerminal gui, int mx, int my) {
+        boolean down = Mouse.isButtonDown(0);
+        if (down && !clickWasDown) {
+            InterfaceTerminalAccess.Entry e = InterfaceTerminalAccess.at(gui, mx, my);
+            if (e != null) {
+                InterfaceRef r = e.toRef();
+                selectedIface = new InterfaceRef(
+                    r.x,
+                    r.y,
+                    r.z,
+                    r.dim,
+                    r.side,
+                    EnumChatFormatting.getTextWithoutFormattingCodes(r.name));
+            }
+        }
+        clickWasDown = down;
+
+        int[] b = InterfaceTerminalAccess.bounds(gui, InterfaceTerminalAccess.find(gui, selectedIface));
+        if (b == null) return;
+        // Items are drawn at a raised z with depth testing on; switch it off so the outline sits on top.
+        GL11.glDisable(GL11.GL_LIGHTING);
+        GL11.glDisable(GL11.GL_DEPTH_TEST);
+        int fill = 0x3055FF55, edge = 0xFF55FF55;
+        Gui.drawRect(b[0], b[1], b[2], b[3], fill);
+        Gui.drawRect(b[0], b[1], b[0] + 1, b[3], edge);
+        Gui.drawRect(b[2] - 1, b[1], b[2], b[3], edge);
+        Gui.drawRect(b[0], b[1], b[2], b[1] + 1, edge);
+        Gui.drawRect(b[0], b[3] - 1, b[2], b[3], edge);
+        GL11.glEnable(GL11.GL_DEPTH_TEST);
+        GL11.glColor4f(1f, 1f, 1f, 1f);
     }
 
     private static Target selected(List<Target> machines) {
