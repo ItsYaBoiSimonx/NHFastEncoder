@@ -68,12 +68,21 @@ public final class ModData {
     /** Adds recipes that are not already queued. Returns how many were added. */
     public static int addAll(List<QueuedRecipe> recipes) {
         int added = 0;
+        boolean changed = false;
         for (QueuedRecipe r : recipes) {
             String id = r.identity();
+            String asC0 = r.identityAt(0);
             boolean dupe = false;
             for (QueuedRecipe q : queue) {
-                if (q.identity()
-                    .equals(id)) {
+                String qid = q.identity();
+                if (qid.equals(id)) {
+                    dupe = true;
+                    break;
+                }
+                // Queued by 0.3.3 or earlier, which missed GT circuits and saved everything as circuit 0: fix it.
+                if (r.circuit != 0 && q.circuit == 0 && qid.equals(asC0)) {
+                    q.circuit = r.circuit;
+                    changed = true;
                     dupe = true;
                     break;
                 }
@@ -83,7 +92,7 @@ public final class ModData {
                 added++;
             }
         }
-        if (added > 0) save();
+        if (added > 0 || changed) save();
         return added;
     }
 

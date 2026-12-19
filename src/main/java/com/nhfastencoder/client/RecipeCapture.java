@@ -76,6 +76,11 @@ public final class RecipeCapture {
         boolean merge = true;
         String key = ident == null ? RecipeProcessor.NULL_IDENTIFIER : ident;
 
+        // Read the circuit from what NEI shows, before NEE sees the recipe: NEE's GregTech processor drops every
+        // non-consumed ingredient (stack size 0), and the programmed circuit is one, so it never reaches the loop
+        // below.
+        r.circuit = findCircuit(handler, idx);
+
         for (IRecipeProcessor p : RecipeProcessor.recipeProcessors) {
             if (!p.getAllOverlayIdentifier()
                 .contains(key)) continue;
@@ -103,8 +108,7 @@ public final class RecipeCapture {
             if (ps == null || ps.items == null || ps.items.length == 0) continue;
             ItemStack s = choose(ps);
             if (isCircuit(s)) {
-                // Remembered so the pattern goes to the interface for this circuit, but left out of the pattern.
-                r.circuit = s.getItemDamage();
+                // Never put in the pattern; findCircuit already took its number.
                 continue;
             }
             long amount = StackInfo.getAmount(ps.item != null ? ps.item : s);
@@ -150,6 +154,23 @@ public final class RecipeCapture {
             }
         }
         return false;
+    }
+
+    /** The programmed circuit number NEI shows for this recipe, or 0 if it has none. */
+    private static int findCircuit(IRecipeHandler handler, int idx) {
+        List<PositionedStack> stacks;
+        try {
+            stacks = handler.getIngredientStacks(idx);
+        } catch (Exception e) {
+            return 0;
+        }
+        if (stacks == null) return 0;
+        for (PositionedStack ps : stacks) {
+            if (ps == null) continue;
+            if (isCircuit(ps.item)) return ps.item.getItemDamage();
+            if (ps.items != null) for (ItemStack s : ps.items) if (isCircuit(s)) return s.getItemDamage();
+        }
+        return 0;
     }
 
     /** GT programmed circuits never go into patterns; they sit in the machine's input bus. */

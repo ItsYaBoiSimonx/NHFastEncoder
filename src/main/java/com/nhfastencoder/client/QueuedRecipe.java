@@ -81,8 +81,13 @@ public class QueuedRecipe {
 
     /** Identity used to avoid queueing the same recipe twice. Ignores edits. */
     public String identity() {
+        return identityAt(circuit);
+    }
+
+    /** {@link #identity()} as if the recipe had this circuit. */
+    public String identityAt(int c) {
         StringBuilder sb = new StringBuilder(handlerName).append("|c")
-            .append(circuit)
+            .append(c)
             .append('|');
         for (int i = 0; i < inputs.size(); i++) appendStack(sb, inputs.get(i), inputAmounts.get(i));
         sb.append("->");
