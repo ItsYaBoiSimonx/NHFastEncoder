@@ -9,6 +9,7 @@ import java.util.Map;
 import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.EnumChatFormatting;
 
 import com.nhfastencoder.NHFastEncoder;
 
@@ -30,9 +31,16 @@ public final class InterfaceTerminalAccess {
         public String name;
         public boolean online;
         public IInventory inv;
+        /** The block the interface feeds, or the interface itself; null if AE2 sent neither. */
+        public ItemStack icon;
 
         public InterfaceRef toRef() {
             return new InterfaceRef(x, y, z, dim, side, name);
+        }
+
+        /** {@link #toRef()} with the colour codes taken out of the name. */
+        public InterfaceRef toCleanRef() {
+            return new InterfaceRef(x, y, z, dim, side, EnumChatFormatting.getTextWithoutFormattingCodes(name));
         }
 
         public boolean holds(net.minecraft.nbt.NBTTagCompound tag) {
@@ -71,6 +79,7 @@ public final class InterfaceTerminalAccess {
     private static Field fMasterList, fList, fHovered;
     private static Field fId, fX, fY, fZ, fDim, fSide, fNumSlots, fName, fOnline, fInv;
     private static Field fDispY, fRows, fViewHeight;
+    private static Field fSelfRep, fDispRep;
 
     private InterfaceTerminalAccess() {}
 
@@ -94,6 +103,12 @@ public final class InterfaceTerminalAccess {
             fOnline = field(e, "online");
             fInv = field(e, "inv");
             ready = true;
+            try {
+                fSelfRep = field(e, "selfRep");
+                fDispRep = field(e, "dispRep");
+            } catch (Exception ex) {
+                fSelfRep = null; // no icons then
+            }
             try {
                 // Only needed to click / highlight interfaces in the list; the rest works without them.
                 fDispY = field(e, "dispY");
@@ -207,6 +222,11 @@ public final class InterfaceTerminalAccess {
         e.name = n == null ? "" : n.toString();
         e.online = fOnline.getBoolean(o);
         e.inv = (IInventory) fInv.get(o);
+        if (fSelfRep != null) {
+            Object icon = fDispRep.get(o);
+            if (icon == null) icon = fSelfRep.get(o);
+            e.icon = (ItemStack) icon;
+        }
         if (layoutReady) {
             e.dispY = fDispY.getInt(o);
             e.rows = fRows.getInt(o);

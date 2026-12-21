@@ -2,23 +2,25 @@ package com.nhfastencoder.client;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import net.minecraft.util.EnumChatFormatting;
 
-import appeng.client.gui.implementations.GuiInterfaceTerminal;
 import codechicken.nei.recipe.GuiCraftingRecipe;
 import codechicken.nei.recipe.GuiRecipeTab;
 import codechicken.nei.recipe.ICraftingHandler;
 
 /**
  * Guesses machine + circuit bindings from interface names, e.g. "LCR [3]" -> Large Chemical Reactor, circuit 3, and
- * "Mixing [2]" -> Mixer, circuit 2. A name without a circuit means circuit 0. Guesses are only suggestions: the player
- * confirms or denies each one in {@link GuiAutoBind}.
+ * "Mixing [2]" -> Mixer, circuit 2. A name without a circuit means circuit 0. Words in brackets can name a mold or
+ * extruder shape: "Extruder (Gear)" -> Extruder with the Gear shape. Guesses are only suggestions: the player confirms
+ * or denies each one in {@link GuiAutoBind}.
  */
 public final class AutoBind {
 
@@ -31,24 +33,31 @@ public final class AutoBind {
     public static final class Suggestion {
 
         public final InterfaceRef ref;
-        /** The interface's name as shown, and the part of it used as the machine name. */
-        public final String interfaceName, label;
-        public final int circuit;
-        public final List<String> machines;
+        /** The interface's name as shown. */
+        public final String interfaceName;
+        public final List<Target> options;
         public int choice;
         public State state = State.UNDECIDED;
 
-        Suggestion(InterfaceRef ref, String interfaceName, String label, int circuit, List<String> machines) {
+        public Suggestion(InterfaceRef ref, String interfaceName, List<Target> options) {
             this.ref = ref;
             this.interfaceName = interfaceName;
-            this.label = label;
-            this.circuit = circuit;
-            this.machines = machines;
+            this.options = options;
         }
 
         public Target target() {
-            return new Target(machines.get(choice), circuit);
+            return options.get(choice);
         }
+    }
+
+    /** An interface name taken apart. */
+    public static final class Parsed {
+
+        /** The name without its circuit, e.g. "Extruder (Gear)". */
+        public String name;
+        /** The words before the brackets and in them ("Extruder", "Gear"), or null if there are none. */
+        public String label, inBrackets;
+        public int circuit;
     }
 
     public static final class Result {
@@ -67,27 +76,40 @@ public final class AutoBind {
     /** "LCR c3", "LCR circuit 3", "LCR 3" */
     private static final Pattern SUFFIXED = Pattern.compile("^(.*?)\\s+(c(?:ircuit)?\\s*)?(\\d{1,2})\\s*$");
 
+    /** "Extruder (Gear)", "Extruder [Small Gear]" */
+    private static final Pattern WORDS_IN_BRACKETS = Pattern
+        .compile("^(.*?)\\s*[\\[({]\\s*([^\\])}]*\\p{L}[^\\])}]*?)\\s*[\\])}]\\s*$");
+
     private AutoBind() {}
 
     // ---------------------------------------------------------------- parsing
 
-    /** Returns {label, circuit} for an interface name. */
-    public static Object[] parse(String name) {
-        String n = EnumChatFormatting.getTextWithoutFormattingCodes(name == null ? "" : name)
+    public static Parsed parse(String name) {
+        Parsed p = new Parsed();
+        p.name = EnumChatFormatting.getTextWithoutFormattingCodes(name == null ? "" : name)
             .trim();
-        Matcher m = BRACKETED.matcher(n);
+        Matcher m = BRACKETED.matcher(p.name);
         if (m.matches()) {
-            String num = m.group(2) != null ? m.group(2) : m.group(3);
-            return new Object[] { m.group(1)
-                .trim(), clampCircuit(num) };
+            p.name = m.group(1)
+                .trim();
+            p.circuit = clampCircuit(m.group(2) != null ? m.group(2) : m.group(3));
+        } else {
+            m = SUFFIXED.matcher(p.name);
+            // A bare trailing number is the circuit too ("EBF 2"), but only if it can be one (0-24).
+            if (m.matches() && (m.group(2) != null || Integer.parseInt(m.group(3)) <= 24)) {
+                p.name = m.group(1)
+                    .trim();
+                p.circuit = clampCircuit(m.group(3));
+            }
         }
-        m = SUFFIXED.matcher(n);
-        // A bare trailing number is the circuit too ("EBF 2"), but only if it can be one (0-24).
-        if (m.matches() && (m.group(2) != null || Integer.parseInt(m.group(3)) <= 24)) {
-            return new Object[] { m.group(1)
-                .trim(), clampCircuit(m.group(3)) };
+        m = WORDS_IN_BRACKETS.matcher(p.name);
+        if (m.matches()) {
+            p.label = m.group(1)
+                .trim();
+            p.inBrackets = m.group(2)
+                .trim();
         }
-        return new Object[] { n, 0 };
+        return p;
     }
 
     private static int clampCircuit(String s) {
@@ -151,15 +173,20 @@ public final class AutoBind {
         return out.toArray(new String[0]);
     }
 
+    /** Every recipe type NEI knows. */
+    public static List<ICraftingHandler> handlers() {
+        List<ICraftingHandler> handlers = new ArrayList<>(GuiCraftingRecipe.craftinghandlers);
+        handlers.addAll(GuiCraftingRecipe.serialCraftingHandlers);
+        return handlers;
+    }
+
     /**
      * Every machine name a pattern could be bound under: each NEI recipe type (under the name you gave it, if you
      * renamed it) plus every machine already in use.
      */
     public static List<String> machineNames() {
         TreeSet<String> set = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        List<ICraftingHandler> handlers = new ArrayList<>(GuiCraftingRecipe.craftinghandlers);
-        handlers.addAll(GuiCraftingRecipe.serialCraftingHandlers);
-        for (ICraftingHandler h : handlers) {
+        for (ICraftingHandler h : handlers()) {
             try {
                 String recipeName = h.getRecipeName();
                 if (recipeName == null || recipeName.trim()
@@ -177,57 +204,71 @@ public final class AutoBind {
 
     // ---------------------------------------------------------------- suggestions
 
-    public static Result suggest(GuiInterfaceTerminal gui) {
+    /** What an interface name could mean, best first. */
+    public static List<Target> guesses(String interfaceName, List<String> machines) {
+        Parsed p = parse(interfaceName);
+        Map<Target, Integer> scores = new LinkedHashMap<>();
+        for (String m : machines) {
+            if (p.label != null) {
+                int s = score(p.label, m);
+                String mold = s >= THRESHOLD ? Molds.byName(m, p.inBrackets) : "";
+                // Both halves of the name fit, so this beats a machine that only fits the whole.
+                if (!mold.isEmpty()) scores.put(new Target(m, p.circuit, mold), s + 10);
+            }
+            int s = score(p.name, m);
+            if (s >= THRESHOLD) scores.put(new Target(m, p.circuit, ""), s);
+        }
+        if (scores.isEmpty() && p.label != null) {
+            // The brackets hold something else, like the tier in "LCR (EV)".
+            for (String m : machines) {
+                int s = score(p.label, m);
+                if (s >= THRESHOLD) scores.put(new Target(m, p.circuit, ""), s);
+            }
+        }
+        List<Target> out = new ArrayList<>(scores.keySet());
+        out.sort(
+            Comparator.comparingInt((Target t) -> -scores.get(t))
+                .thenComparingInt(t -> t.machine.length()));
+        return out;
+    }
+
+    /**
+     * How well an interface's name fits a target: 2 = names it, 1 = right machine without saying which mold, 0 = no.
+     */
+    public static int fits(String interfaceName, Target t) {
+        Parsed p = parse(interfaceName);
+        if (p.circuit != t.circuit) return 0;
+        boolean whole = score(p.name, t.machine) >= THRESHOLD;
+        if (p.label == null) return !whole ? 0 : t.mold.isEmpty() ? 2 : 1;
+        if (score(p.label, t.machine) < THRESHOLD) return whole && t.mold.isEmpty() ? 2 : 0;
+        String mold = Molds.byName(t.machine, p.inBrackets);
+        if (mold.isEmpty()) return t.mold.isEmpty() ? 2 : 1;
+        return mold.equals(t.mold) ? 2 : 0;
+    }
+
+    public static Result suggest(List<InterfaceTerminalAccess.Entry> entries) {
         Result res = new Result();
         List<String> machines = machineNames();
         List<InterfaceRef> seen = new ArrayList<>();
-        for (InterfaceTerminalAccess.Entry e : InterfaceTerminalAccess.entries(gui)) {
-            InterfaceRef ref = e.toRef();
+        for (InterfaceTerminalAccess.Entry e : entries) {
+            InterfaceRef ref = e.toCleanRef();
             if (seen.stream()
                 .anyMatch(r -> same(r, ref))) continue;
             seen.add(ref);
 
-            String shown = EnumChatFormatting.getTextWithoutFormattingCodes(e.name == null ? "" : e.name);
-            Object[] parsed = parse(shown);
-            String label = (String) parsed[0];
-            int circuit = (Integer) parsed[1];
-
-            List<String> ranked = new ArrayList<>();
-            List<Integer> scores = new ArrayList<>();
-            for (String m : machines) {
-                int s = score(label, m);
-                if (s >= THRESHOLD) {
-                    ranked.add(m);
-                    scores.add(s);
-                }
-            }
-            if (ranked.isEmpty()) {
+            List<Target> all = guesses(ref.name, machines);
+            if (all.isEmpty()) {
                 res.unrecognised++;
                 continue;
             }
-            List<Integer> order = new ArrayList<>();
-            for (int i = 0; i < ranked.size(); i++) order.add(i);
-            order.sort(
-                Comparator.comparingInt((Integer i) -> -scores.get(i))
-                    .thenComparingInt(
-                        i -> ranked.get(i)
-                            .length()));
-            List<String> options = new ArrayList<>();
-            for (int i : order) {
-                if (ModData.isDenied(ref, new Target(ranked.get(i), circuit))) continue;
-                options.add(ranked.get(i));
+            List<Target> options = new ArrayList<>();
+            for (Target t : all) {
+                if (!ModData.isDenied(ref, t)) options.add(t);
                 if (options.size() >= MAX_OPTIONS) break;
             }
-            if (options.isEmpty()) {
-                res.denied++;
-                continue;
-            }
-            if (ModData.isBoundTo(new Target(options.get(0), circuit), ref)) {
-                res.alreadyBound++;
-                continue;
-            }
-            InterfaceRef clean = new InterfaceRef(ref.x, ref.y, ref.z, ref.dim, ref.side, shown);
-            res.suggestions.add(new Suggestion(clean, shown, label, circuit, options));
+            if (options.isEmpty()) res.denied++;
+            else if (ModData.isBoundTo(options.get(0), ref)) res.alreadyBound++;
+            else res.suggestions.add(new Suggestion(ref, ref.name, options));
         }
         return res;
     }

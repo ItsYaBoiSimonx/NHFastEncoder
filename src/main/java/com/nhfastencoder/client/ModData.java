@@ -27,22 +27,23 @@ public final class ModData {
     public static class PendingPattern {
 
         public final NBTTagCompound patternTag;
-        public final String machine;
-        public final int circuit;
+        public Target target;
         public final String label;
         /** Key of the recipe's main output (see {@link KnownPatterns#key}), to spot recipes already encoded. */
         public final String outputKey;
 
-        public PendingPattern(NBTTagCompound patternTag, String machine, int circuit, String label, String outputKey) {
+        /** Encoded by 0.3.5 or earlier, which didn't record molds. */
+        public boolean moldUnknown;
+
+        public PendingPattern(NBTTagCompound patternTag, Target target, String label, String outputKey) {
             this.patternTag = patternTag;
-            this.machine = machine;
-            this.circuit = circuit;
+            this.target = target;
             this.label = label;
             this.outputKey = outputKey == null ? "" : outputKey;
         }
 
         public Target target() {
-            return new Target(machine, circuit);
+            return target;
         }
     }
 
@@ -70,21 +71,38 @@ public final class ModData {
         int added = 0;
         boolean changed = false;
         for (QueuedRecipe r : recipes) {
-            String id = r.identity();
-            String asC0 = r.identityAt(0);
+            String id = r.identity(), contents = r.contents();
             boolean dupe = false;
+            QueuedRecipe older = null;
             for (QueuedRecipe q : queue) {
-                String qid = q.identity();
-                if (qid.equals(id)) {
+                if (q.identity()
+                    .equals(id)) {
                     dupe = true;
                     break;
                 }
-                // Queued by 0.3.3 or earlier, which missed GT circuits and saved everything as circuit 0: fix it.
-                if (r.circuit != 0 && q.circuit == 0 && qid.equals(asC0)) {
-                    q.circuit = r.circuit;
-                    changed = true;
-                    dupe = true;
-                    break;
+                // Queued by an older version that missed circuits (0.3.3) or molds (0.3.5): same recipe, less known.
+                if ((q.circuit == 0 || q.circuit == r.circuit) && (q.mold.isEmpty() || q.mold.equals(r.mold))
+                    && q.contents()
+                        .equals(contents))
+                    older = q;
+            }
+            if (!dupe && older != null) {
+                older.circuit = r.circuit;
+                older.mold = r.mold;
+                changed = true;
+                dupe = true;
+            }
+            if (!r.mold.isEmpty()) {
+                String out = KnownPatterns.key(r.displayStack());
+                for (PendingPattern p : pending) {
+                    if (p.moldUnknown && p.outputKey.equals(out)
+                        && p.target.equals(
+                            r.target()
+                                .anyMold())) {
+                        p.target = r.target();
+                        p.moldUnknown = false;
+                        changed = true;
+                    }
                 }
             }
             if (!dupe) {
@@ -132,8 +150,43 @@ public final class ModData {
         return l == null ? Collections.emptyList() : Collections.unmodifiableList(l);
     }
 
-    public static boolean isBound(Target target) {
-        return !getBindings(target).isEmpty();
+    /**
+     * The interfaces a pattern for this target goes to: the ones bound to exactly it, or else the ones bound to the
+     * machine and circuit with any mold.
+     */
+    public static List<InterfaceRef> routes(Target target) {
+        List<InterfaceRef> l = getBindings(target);
+        return l.isEmpty() && !target.mold.isEmpty() ? getBindings(target.anyMold()) : l;
+    }
+
+    /** What else this interface is bound to, by machine name. */
+    public static List<Target> boundTo(InterfaceRef ref) {
+        List<Target> out = new ArrayList<>();
+        for (Map.Entry<Target, List<InterfaceRef>> e : worldBindings().entrySet()) {
+            for (InterfaceRef r : e.getValue()) {
+                if (AutoBind.same(r, ref)) {
+                    out.add(e.getKey());
+                    break;
+                }
+            }
+        }
+        Collections.sort(out);
+        return out;
+    }
+
+    /** How many encoded patterns are waiting to go to this target. */
+    public static int waiting(Target target) {
+        int n = 0;
+        for (PendingPattern p : pending) if (p.target.equals(target)) n++;
+        return n;
+    }
+
+    /** How many queued recipes are for this target. */
+    public static int queued(Target target) {
+        int n = 0;
+        for (QueuedRecipe q : queue) if (q.target()
+            .equals(target)) n++;
+        return n;
     }
 
     public static boolean isBoundTo(Target target, InterfaceRef ref) {
@@ -171,18 +224,22 @@ public final class ModData {
         save();
     }
 
-    /** "name @ x, y, z" for one interface, "N interfaces" for several, null for none. */
-    public static String describeBindings(Target target) {
-        List<InterfaceRef> l = getBindings(target);
-        if (l.isEmpty()) return null;
-        return l.size() == 1 ? l.get(0)
-            .describe() : l.size() + " interfaces";
-    }
-
     // ---- denied auto-bind guesses ----
 
     private static String denyKey(InterfaceRef ref, Target t) {
-        return ref.x + "," + ref.y + "," + ref.z + "," + ref.dim + "," + ref.side + "|" + t.machine + "|" + t.circuit;
+        return ref.x + ","
+            + ref.y
+            + ","
+            + ref.z
+            + ","
+            + ref.dim
+            + ","
+            + ref.side
+            + "|"
+            + t.machine
+            + "|"
+            + t.circuit
+            + (t.mold.isEmpty() ? "" : "|" + t.mold);
     }
 
     public static boolean isDenied(InterfaceRef ref, Target t) {
@@ -205,7 +262,7 @@ public final class ModData {
     public static List<Target> knownTargets() {
         TreeSet<Target> set = new TreeSet<>();
         for (QueuedRecipe q : queue) if (!q.machine.isEmpty()) set.add(q.target());
-        for (PendingPattern p : pending) if (!p.machine.isEmpty()) set.add(p.target());
+        for (PendingPattern p : pending) if (!p.target.machine.isEmpty()) set.add(p.target);
         set.addAll(worldBindings().keySet());
         return new ArrayList<>(set);
     }
@@ -236,6 +293,7 @@ public final class ModData {
                         NBTTagCompound bt = ref.writeNBT();
                         bt.setString("machine", b.getKey().machine);
                         bt.setInteger("circuit", b.getKey().circuit);
+                        bt.setString("mold", b.getKey().mold);
                         list.appendTag(bt);
                     }
                 }
@@ -248,8 +306,9 @@ public final class ModData {
             for (PendingPattern p : pending) {
                 NBTTagCompound pt = new NBTTagCompound();
                 pt.setTag("pattern", p.patternTag);
-                pt.setString("machine", p.machine);
-                pt.setInteger("circuit", p.circuit);
+                pt.setString("machine", p.target.machine);
+                pt.setInteger("circuit", p.target.circuit);
+                if (!p.moldUnknown) pt.setString("mold", p.target.mold);
                 pt.setString("label", p.label);
                 pt.setString("outputKey", p.outputKey);
                 pend.appendTag(pt);
@@ -295,7 +354,7 @@ public final class ModData {
                     NBTTagCompound bt = list.getCompoundTagAt(j);
                     // Bindings from before circuits were tracked have no "circuit" and load as circuit 0.
                     map.computeIfAbsent(
-                        new Target(bt.getString("machine"), bt.getInteger("circuit")),
+                        new Target(bt.getString("machine"), bt.getInteger("circuit"), bt.getString("mold")),
                         k -> new ArrayList<>())
                         .add(InterfaceRef.readNBT(bt));
                 }
@@ -314,13 +373,13 @@ public final class ModData {
             NBTTagList pend = root.getTagList("pending", 10);
             for (int i = 0; i < pend.tagCount(); i++) {
                 NBTTagCompound pt = pend.getCompoundTagAt(i);
-                pending.add(
-                    new PendingPattern(
-                        pt.getCompoundTag("pattern"),
-                        pt.getString("machine"),
-                        pt.getInteger("circuit"),
-                        pt.getString("label"),
-                        pt.getString("outputKey")));
+                PendingPattern p = new PendingPattern(
+                    pt.getCompoundTag("pattern"),
+                    new Target(pt.getString("machine"), pt.getInteger("circuit"), pt.getString("mold")),
+                    pt.getString("label"),
+                    pt.getString("outputKey"));
+                p.moldUnknown = !pt.hasKey("mold");
+                pending.add(p);
             }
         } catch (Exception e) {
             NHFastEncoder.LOG.error("Failed to load NHFastEncoder data", e);

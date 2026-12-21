@@ -10,7 +10,6 @@ import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.client.gui.inventory.GuiContainerCreative;
 import net.minecraft.client.gui.inventory.GuiInventory;
 import net.minecraft.client.settings.KeyBinding;
-import net.minecraft.util.EnumChatFormatting;
 import net.minecraftforge.client.event.GuiScreenEvent;
 
 import org.lwjgl.input.Keyboard;
@@ -35,14 +34,13 @@ public class ClientEvents implements IContainerInputHandler {
     public static final KeyBinding BIND = new KeyBinding("key.nhfastencoder.bind", Keyboard.KEY_B, "NHFastEncoder");
 
     private static final int BTN_ENCODE = 0x5BA0;
-    private static final int BTN_PREV = 0x5BA1;
+    private static final int BTN_EDIT = 0x5BA1;
     private static final int BTN_MACHINE = 0x5BA2;
-    private static final int BTN_NEXT = 0x5BA3;
-    private static final int BTN_BIND = 0x5BA4;
-    private static final int BTN_UPLOAD = 0x5BA5;
-    private static final int BTN_AUTO = 0x5BA6;
+    private static final int BTN_BIND = 0x5BA3;
+    private static final int BTN_UPLOAD = 0x5BA4;
+    private static final int BTN_AUTO = 0x5BA5;
+    private static final int PANEL = 0x5BA6;
 
-    private static int selectedMachine;
     /** The interface clicked in the Interface Terminal's list; Bind binds it. */
     private static InterfaceRef selectedIface;
     private static boolean bindWasDown, clickWasDown;
@@ -75,8 +73,8 @@ public class ClientEvents implements IContainerInputHandler {
             }
             bindWasDown = down;
         } else {
-            // Auto-bind returns to the same terminal, so keep the selection while it is open.
-            if (!(mc.currentScreen instanceof GuiAutoBind)) selectedIface = null;
+            // These return to the same terminal, so keep the selection while they are open.
+            if (!(mc.currentScreen instanceof UiScreen)) selectedIface = null;
             bindWasDown = false;
             clickWasDown = false;
             scanTimer = 0;
@@ -89,49 +87,52 @@ public class ClientEvents implements IContainerInputHandler {
     public void onInitGui(GuiScreenEvent.InitGuiEvent.Post event) {
         if (!(event.gui instanceof GuiContainer gui)) return;
         if (gui instanceof GuiPatternTerm) {
-            int[] p = placeLeft(gui, 120, 16);
-            if (p == null) p = place(gui, 120, true);
-            event.buttonList.add(new GuiButton(BTN_ENCODE, p[0], p[1], 120, 16, ""));
-        } else if (gui instanceof GuiInterfaceTerminal) {
-            int[] p = placeLeft(gui, 142, 16 + 18 * 3);
+            int[] p = placeLeft(gui, 92);
             if (p != null) {
-                // A column left of the terminal.
-                int x = p[0], y = p[1];
-                event.buttonList.add(new GuiButton(BTN_PREV, x, y, 16, 16, "<"));
-                event.buttonList.add(new GuiButton(BTN_MACHINE, x + 16, y, 110, 16, ""));
-                event.buttonList.add(new GuiButton(BTN_NEXT, x + 126, y, 16, 16, ">"));
-                event.buttonList.add(new GuiButton(BTN_BIND, x, y + 18, 142, 16, "Bind"));
-                event.buttonList.add(new GuiButton(BTN_UPLOAD, x, y + 36, 142, 16, ""));
-                event.buttonList.add(new GuiButton(BTN_AUTO, x, y + 54, 142, 16, "Auto-bind"));
+                int x = p[0] + 5, y = p[1], w = p[2] - 10;
+                event.buttonList.add(new TerminalPanel(PANEL, p[0], y, p[2], 92, 61));
+                event.buttonList.add(new FlatButton(BTN_ENCODE, x, y + 21, w, 17, "", FlatButton.Kind.PRIMARY));
+                event.buttonList.add(new FlatButton(BTN_EDIT, x, y + 41, w, 16, "", FlatButton.Kind.NORMAL));
+            } else {
+                p = place(gui, 184, true);
+                event.buttonList.add(new FlatButton(BTN_ENCODE, p[0], p[1], 110, 16, "", FlatButton.Kind.PRIMARY));
+                event.buttonList.add(new FlatButton(BTN_EDIT, p[0] + 112, p[1], 72, 16, "", FlatButton.Kind.NORMAL));
+            }
+        } else if (gui instanceof GuiInterfaceTerminal) {
+            int[] p = placeLeft(gui, 142);
+            if (p != null) {
+                int x = p[0] + 5, y = p[1], w = p[2] - 10;
+                event.buttonList.add(new TerminalPanel(PANEL, p[0], y, p[2], 142, 111));
+                event.buttonList.add(new TerminalPanel.MachineButton(BTN_MACHINE, x, y + 21, w, 26));
+                event.buttonList.add(new FlatButton(BTN_BIND, x, y + 50, w, 16, "", FlatButton.Kind.NORMAL));
+                event.buttonList.add(new FlatButton(BTN_UPLOAD, x, y + 69, w, 17, "", FlatButton.Kind.PRIMARY));
+                event.buttonList.add(new FlatButton(BTN_AUTO, x, y + 89, w, 16, "Auto-bind", FlatButton.Kind.NORMAL));
             } else {
                 // Not enough room on the left: one row above (or below) the terminal.
-                p = place(gui, 16 + 110 + 16 + 46 + 64 + 60, false);
+                p = place(gui, 316, false);
                 int x = p[0], y = p[1];
-                event.buttonList.add(new GuiButton(BTN_PREV, x, y, 16, 16, "<"));
-                event.buttonList.add(new GuiButton(BTN_MACHINE, x + 16, y, 110, 16, ""));
-                event.buttonList.add(new GuiButton(BTN_NEXT, x + 126, y, 16, 16, ">"));
-                event.buttonList.add(new GuiButton(BTN_BIND, x + 142, y, 46, 16, "Bind"));
-                event.buttonList.add(new GuiButton(BTN_UPLOAD, x + 188, y, 64, 16, ""));
-                event.buttonList.add(new GuiButton(BTN_AUTO, x + 252, y, 60, 16, "Auto-bind"));
+                event.buttonList.add(new TerminalPanel.MachineButton(BTN_MACHINE, x, y, 124, 16));
+                event.buttonList.add(new FlatButton(BTN_BIND, x + 126, y, 60, 16, "", FlatButton.Kind.NORMAL));
+                event.buttonList.add(new FlatButton(BTN_UPLOAD, x + 188, y, 64, 16, "", FlatButton.Kind.PRIMARY));
+                event.buttonList.add(new FlatButton(BTN_AUTO, x + 254, y, 60, 16, "Auto-bind", FlatButton.Kind.NORMAL));
             }
         }
     }
 
     /**
      * To the left of the GUI, {@link ModConfig#buttonGap} pixels away from it and level with its top. The gap shrinks
-     * on narrow screens, but not below 20 pixels, so AE2's own side buttons stay clear; null if it won't fit.
+     * on narrow screens, but not below 20 pixels, so AE2's own side buttons stay clear; then the panel itself gets
+     * narrower. Returns {x, y, width}, or null if even that won't fit.
      */
-    private static int[] placeLeft(GuiContainer gui, int width, int height) {
+    private static int[] placeLeft(GuiContainer gui, int height) {
         int left = ReflectionHelper.getPrivateValue(GuiContainer.class, gui, "guiLeft", "field_147003_i");
         int top = ReflectionHelper.getPrivateValue(GuiContainer.class, gui, "guiTop", "field_147009_r");
         int gap = ModConfig.buttonGap;
-        int x = left - gap - width;
-        if (x < 2) {
-            x = 2;
-            if (left - width - x < Math.min(gap, 20)) return null;
-        }
+        int width = Math.min(TerminalPanel.W, left - Math.min(gap, 20) - 2);
+        if (width < TerminalPanel.MIN_W) return null;
+        int x = Math.max(2, left - gap - width);
         int y = Math.max(0, Math.min(top, gui.height - height));
-        return new int[] { x, y };
+        return new int[] { x, y, width };
     }
 
     /**
@@ -155,21 +156,21 @@ public class ClientEvents implements IContainerInputHandler {
         int id = event.button.id;
         if (id < BTN_ENCODE || id > BTN_AUTO) return;
         event.setCanceled(true);
-        List<Target> machines = ModData.knownTargets();
         switch (id) {
             case BTN_ENCODE -> {
                 if (EncodeRunner.running()) EncodeRunner.stop("cancelled.");
                 else EncodeRunner.start();
             }
-            case BTN_PREV -> selectedMachine--;
-            case BTN_NEXT -> selectedMachine++;
+            case BTN_EDIT -> openEditor((GuiContainer) event.gui);
             case BTN_MACHINE -> {
-                Target m = selected(machines);
-                if (m != null && GuiScreen.isShiftKeyDown()) {
-                    int n = ModData.getBindings(m)
-                        .size();
-                    ModData.unbind(m);
-                    Chat.info("Unbound " + m.longName() + " from " + n + " interface(s).");
+                if (!(event.gui instanceof GuiInterfaceTerminal gui)) return;
+                if (UploadRunner.running()) {
+                    Chat.warn("Wait for the upload to finish first.");
+                } else if (!InterfaceTerminalAccess.available()) {
+                    Chat.warn("This AE2 version's Interface Terminal isn't supported, so binding is disabled.");
+                } else {
+                    Minecraft.getMinecraft()
+                        .displayGuiScreen(new GuiBindings(gui, InterfaceTerminalAccess.entries(gui), selectedIface));
                 }
             }
             case BTN_BIND -> {
@@ -196,7 +197,7 @@ public class ClientEvents implements IContainerInputHandler {
                     Chat.warn("This AE2 version's Interface Terminal isn't supported, so auto-bind is disabled.");
                 } else {
                     Minecraft.getMinecraft()
-                        .displayGuiScreen(new GuiAutoBind(gui, AutoBind.suggest(gui)));
+                        .displayGuiScreen(new GuiAutoBind(gui, AutoBind.suggest(InterfaceTerminalAccess.entries(gui))));
                 }
             }
             default -> {}
@@ -207,78 +208,79 @@ public class ClientEvents implements IContainerInputHandler {
     public void onDraw(GuiScreenEvent.DrawScreenEvent.Pre event) {
         if (!(event.gui instanceof GuiContainer)) return;
         if (event.gui instanceof GuiInterfaceTerminal gui) InterfaceTerminalAccess.resetPositions(gui);
-        List<?> buttons = ReflectionHelper.getPrivateValue(GuiScreen.class, event.gui, "buttonList", "field_146292_n");
-        Target m = selected(ModData.knownTargets());
-        for (Object o : buttons) {
+        if (!(event.gui instanceof GuiPatternTerm) && !(event.gui instanceof GuiInterfaceTerminal)) return;
+        for (Object o : buttons(event.gui)) {
+            if (o instanceof TerminalPanel p) {
+                boolean upload = event.gui instanceof GuiInterfaceTerminal;
+                String s = upload ? UploadRunner.status : EncodeRunner.status;
+                p.status = !s.isEmpty() ? s : upload ? uploadHint() : encodeHint();
+                p.statusColor = s.isEmpty() ? Ui.MUTED : Ui.TEXT;
+                continue;
+            }
             GuiButton b = (GuiButton) o;
             switch (b.id) {
-                case BTN_ENCODE -> b.displayString = EncodeRunner.running() ? "Stop encoding"
-                    : "Encode queue (" + ModData.queue.size() + ")";
-                case BTN_MACHINE -> b.displayString = m == null ? "(no machines)"
-                    : (ModData.isBound(m) ? EnumChatFormatting.GREEN : EnumChatFormatting.YELLOW) + trim(m.machine, 12)
-                        + EnumChatFormatting.GRAY
-                        + " c"
-                        + m.circuit;
-                case BTN_UPLOAD -> b.displayString = "Upload (" + ModData.pending.size() + ")";
-                case BTN_PREV, BTN_NEXT, BTN_BIND -> b.enabled = m != null;
+                case BTN_ENCODE -> {
+                    int n = ModData.queue.size();
+                    b.displayString = EncodeRunner.running() ? "Stop encoding" : "Encode " + Ui.plural(n, "recipe");
+                    b.enabled = n > 0 || EncodeRunner.running();
+                }
+                case BTN_EDIT -> {
+                    b.displayString = "Edit queue";
+                    b.enabled = !EncodeRunner.running();
+                }
+                case BTN_BIND -> {
+                    Target m = Selection.orDefault();
+                    boolean narrow = b.width < 100;
+                    String name = selectedIface == null || narrow ? ""
+                        : selectedIface.name.isEmpty() ? " interface" : " " + selectedIface.name;
+                    boolean bound = m != null && selectedIface != null && ModData.isBoundTo(m, selectedIface);
+                    b.displayString = selectedIface == null && !narrow ? "Click an interface"
+                        : bound ? "Unbind" + name : narrow ? "Bind" : "Bind to" + name;
+                    b.enabled = m != null && selectedIface != null;
+                }
+                case BTN_UPLOAD -> {
+                    int n = ModData.pending.size();
+                    b.displayString = b.width < 100 ? "Upload (" + n + ")" : "Upload " + Ui.plural(n, "pattern");
+                    b.enabled = n > 0 && !UploadRunner.running();
+                }
                 case BTN_AUTO -> b.enabled = !UploadRunner.running();
                 default -> {}
             }
         }
     }
 
+    private static List<?> buttons(GuiScreen gui) {
+        return ReflectionHelper.getPrivateValue(GuiScreen.class, gui, "buttonList", "field_146292_n");
+    }
+
+    private static String encodeHint() {
+        if (ModData.queue.isEmpty()) return "Pick recipes from your NEI bookmarks to queue them.";
+        return "Edit the queue to drop outputs or multiply recipes.";
+    }
+
+    /** What to do next in the Interface Terminal. */
+    private static String uploadHint() {
+        int unbound = 0;
+        for (Target t : ModData.knownTargets()) if (ModData.routes(t)
+            .isEmpty()) unbound++;
+        if (unbound > 0) return Ui.plural(unbound, "machine") + " to bind. Click the machine above to choose.";
+        return ModData.pending.isEmpty() ? "Nothing waiting to upload." : "Everything is bound and ready to upload.";
+    }
+
     @SubscribeEvent
     public void onDrawPost(GuiScreenEvent.DrawScreenEvent.Post event) {
-        if (!(event.gui instanceof GuiContainer gui)) return;
-        Minecraft mc = Minecraft.getMinecraft();
-        String line = null;
+        GuiScreen gui = event.gui;
+        String line;
         if (gui instanceof GuiPatternTerm) {
-            // Next to the Encode button, so it never runs underneath it.
-            List<?> buttons = ReflectionHelper.getPrivateValue(GuiScreen.class, gui, "buttonList", "field_146292_n");
-            int guiLeft = ReflectionHelper.getPrivateValue(GuiContainer.class, gui, "guiLeft", "field_147003_i");
-            for (Object o : buttons) {
-                GuiButton b = (GuiButton) o;
-                if (b.id == BTN_ENCODE && !EncodeRunner.status.isEmpty()) {
-                    if (b.xPosition + b.width <= guiLeft) {
-                        // Button is left of the terminal: wrap the status underneath it, within the gap.
-                        int w = Math.max(b.width, guiLeft - b.xPosition - 4);
-                        int ty = b.yPosition + b.height + 3;
-                        for (Object s : mc.fontRenderer.listFormattedStringToWidth(EncodeRunner.status, w)) {
-                            mc.fontRenderer.drawStringWithShadow((String) s, b.xPosition, ty, 0xFFFFFF);
-                            ty += 10;
-                        }
-                        return;
-                    }
-                    mc.fontRenderer.drawStringWithShadow(
-                        EncodeRunner.status,
-                        b.xPosition + b.width + 4,
-                        b.yPosition + 4,
-                        0xFFFFFF);
-                    return;
-                }
-            }
             line = EncodeRunner.status;
         } else if (gui instanceof GuiInterfaceTerminal term) {
             selectAndHighlight(term, event.mouseX, event.mouseY);
-            Target m = selected(ModData.knownTargets());
-            if (UploadRunner.running() || !UploadRunner.status.isEmpty()) line = UploadRunner.status;
-            if (m != null) {
-                String bound = ModData.describeBindings(m);
-                String bindText = bound == null ? "not bound - click an interface in the list, then Bind"
-                    : "-> " + bound + " (Bind on another interface adds it, on a bound one removes it)";
-                String sel = selectedIface == null ? ""
-                    : "   [selected: " + trim(
-                        selectedIface.name.isEmpty() ? selectedIface.x + ", " + selectedIface.y + ", " + selectedIface.z
-                            : selectedIface.name,
-                        24) + "]";
-                String l2 = EnumChatFormatting.GRAY + m.longName() + " " + bindText + sel;
-                mc.fontRenderer.drawStringWithShadow(l2, 2, gui.height - 10, 0xFFFFFF);
-                if (line == null || line.isEmpty()) return;
-                mc.fontRenderer.drawStringWithShadow(line, 2, gui.height - 20, 0xFFFFFF);
-                return;
-            }
-        }
-        if (line != null && !line.isEmpty()) mc.fontRenderer.drawStringWithShadow(line, 2, gui.height - 10, 0xFFFFFF);
+            line = UploadRunner.status;
+        } else return;
+        // The panel shows the status; without it (no room beside the terminal) it goes to the bottom of the screen.
+        for (Object o : buttons(gui)) if (o instanceof TerminalPanel) return;
+        if (!line.isEmpty())
+            Minecraft.getMinecraft().fontRenderer.drawStringWithShadow(line, 2, gui.height - 10, 0xFFFFFF);
     }
 
     /**
@@ -291,14 +293,7 @@ public class ClientEvents implements IContainerInputHandler {
         if (down && !clickWasDown) {
             InterfaceTerminalAccess.Entry e = InterfaceTerminalAccess.at(gui, mx, my);
             if (e != null) {
-                InterfaceRef r = e.toRef();
-                selectedIface = new InterfaceRef(
-                    r.x,
-                    r.y,
-                    r.z,
-                    r.dim,
-                    r.side,
-                    EnumChatFormatting.getTextWithoutFormattingCodes(r.name));
+                selectedIface = e.toCleanRef();
             }
         }
         clickWasDown = down;
@@ -308,7 +303,7 @@ public class ClientEvents implements IContainerInputHandler {
         // Items are drawn at a raised z with depth testing on; switch it off so the outline sits on top.
         GL11.glDisable(GL11.GL_LIGHTING);
         GL11.glDisable(GL11.GL_DEPTH_TEST);
-        int fill = 0x3055FF55, edge = 0xFF55FF55;
+        int fill = 0x304FC27B, edge = Ui.GREEN;
         Gui.drawRect(b[0], b[1], b[2], b[3], fill);
         Gui.drawRect(b[0], b[1], b[0] + 1, b[3], edge);
         Gui.drawRect(b[2] - 1, b[1], b[2], b[3], edge);
@@ -318,26 +313,13 @@ public class ClientEvents implements IContainerInputHandler {
         GL11.glColor4f(1f, 1f, 1f, 1f);
     }
 
-    private static Target selected(List<Target> machines) {
-        if (machines.isEmpty()) return null;
-        selectedMachine = Math.floorMod(selectedMachine, machines.size());
-        return machines.get(selectedMachine);
-    }
-
     private static void bindSelected(InterfaceTerminalAccess.Entry entry) {
-        Target m = selected(ModData.knownTargets());
+        Target m = Selection.orDefault();
         if (m == null) {
             Chat.warn("No machines known yet. Queue some recipes first.");
             return;
         }
-        InterfaceRef ref = entry.toRef();
-        ref = new InterfaceRef(
-            ref.x,
-            ref.y,
-            ref.z,
-            ref.dim,
-            ref.side,
-            EnumChatFormatting.getTextWithoutFormattingCodes(ref.name));
+        InterfaceRef ref = entry.toCleanRef();
         // A machine can have several interfaces: binding adds this one, and binding a bound one again removes it.
         if (ModData.isBoundTo(m, ref)) {
             ModData.unbind(m, ref);
@@ -352,12 +334,6 @@ public class ClientEvents implements IContainerInputHandler {
         int n = ModData.getBindings(m)
             .size();
         return n == 1 ? "" : " (" + n + " interfaces now)";
-    }
-
-    private static String trim(String s, int max) {
-        if (s == null) return "";
-        s = EnumChatFormatting.getTextWithoutFormattingCodes(s);
-        return s.length() <= max ? s : s.substring(0, max - 1) + "…";
     }
 
     // ---------------------------------------------------------------- NEI key hook (Pick key)
@@ -385,8 +361,9 @@ public class ClientEvents implements IContainerInputHandler {
 
     public static void openEditor(GuiContainer from) {
         boolean backToInventory = from instanceof GuiInventory || from instanceof GuiContainerCreative;
+        boolean terminal = from instanceof GuiPatternTerm || from instanceof GuiInterfaceTerminal;
         Minecraft.getMinecraft()
-            .displayGuiScreen(new GuiQueueEditor(backToInventory));
+            .displayGuiScreen(new GuiQueueEditor(terminal ? from : null, backToInventory));
     }
 
     @Override

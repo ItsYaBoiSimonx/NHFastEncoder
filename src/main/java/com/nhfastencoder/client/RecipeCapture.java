@@ -76,10 +76,12 @@ public final class RecipeCapture {
         boolean merge = true;
         String key = ident == null ? RecipeProcessor.NULL_IDENTIFIER : ident;
 
-        // Read the circuit from what NEI shows, before NEE sees the recipe: NEE's GregTech processor drops every
-        // non-consumed ingredient (stack size 0), and the programmed circuit is one, so it never reaches the loop
-        // below.
-        r.circuit = findCircuit(handler, idx);
+        // Read the circuit and mold from what NEI shows, before NEE sees the recipe: NEE's GregTech processor drops
+        // every non-consumed ingredient (stack size 0), so they never reach the loop below.
+        List<PositionedStack> shown = ingredients(handler, idx);
+        r.circuit = findCircuit(shown);
+        // When non-consumed items are kept, the mold is in the pattern and the machine doesn't need its own.
+        if (ModConfig.dropNonConsumables) r.mold = Molds.find(shown);
 
         for (IRecipeProcessor p : RecipeProcessor.recipeProcessors) {
             if (!p.getAllOverlayIdentifier()
@@ -156,15 +158,17 @@ public final class RecipeCapture {
         return false;
     }
 
-    /** The programmed circuit number NEI shows for this recipe, or 0 if it has none. */
-    private static int findCircuit(IRecipeHandler handler, int idx) {
-        List<PositionedStack> stacks;
+    private static List<PositionedStack> ingredients(IRecipeHandler handler, int idx) {
         try {
-            stacks = handler.getIngredientStacks(idx);
+            List<PositionedStack> l = handler.getIngredientStacks(idx);
+            return l == null ? new ArrayList<>() : l;
         } catch (Exception e) {
-            return 0;
+            return new ArrayList<>();
         }
-        if (stacks == null) return 0;
+    }
+
+    /** The programmed circuit number NEI shows for this recipe, or 0 if it has none. */
+    private static int findCircuit(List<PositionedStack> stacks) {
         for (PositionedStack ps : stacks) {
             if (ps == null) continue;
             if (isCircuit(ps.item)) return ps.item.getItemDamage();

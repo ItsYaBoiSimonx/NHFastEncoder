@@ -58,9 +58,11 @@ public final class UploadRunner {
         failed = 0;
         Set<String> unbound = new java.util.TreeSet<>();
         for (ModData.PendingPattern p : ModData.pending) {
-            if (!ModData.isBound(p.target())) unbound.add(
-                p.target()
-                    .shortName());
+            if (ModData.routes(p.target())
+                .isEmpty())
+                unbound.add(
+                    p.target()
+                        .shortName());
             else jobs.add(p);
         }
         if (!unbound.isEmpty()) {
@@ -118,7 +120,7 @@ public final class UploadRunner {
                 // A machine can have several interfaces: the pattern goes into the one with the most free slots, so
                 // they fill up evenly.
                 List<InterfaceTerminalAccess.Entry> entries = new ArrayList<>();
-                for (InterfaceRef ref : ModData.getBindings(current.target())) {
+                for (InterfaceRef ref : ModData.routes(current.target())) {
                     InterfaceTerminalAccess.Entry e = InterfaceTerminalAccess.find(gui, ref);
                     if (e != null) entries.add(e);
                     else if (warnedMissing.add(ref.describe())) Chat.warn(

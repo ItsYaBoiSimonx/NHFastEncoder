@@ -5,197 +5,165 @@ import java.util.List;
 
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
-
-import org.lwjgl.input.Keyboard;
-import org.lwjgl.input.Mouse;
-
-import appeng.client.gui.implementations.GuiInterfaceTerminal;
 
 /**
  * Lists the bindings {@link AutoBind} guessed from interface names, for the player to confirm or deny one by one.
- * Opened from the Interface Terminal and returns to it; AE2 supports reopening its terminal like this (NEI does it).
+ * Returns to the screen it was opened from: the Interface Terminal or {@link GuiBindings}.
  */
-public class GuiAutoBind extends GuiScreen {
+public class GuiAutoBind extends UiScreen {
 
-    private static final int ROW_H = 22;
-    private static final int YES_W = 24, NO_W = 22;
-    private static final int NAME_W = 150;
-    private static final int TARGET_W = 150;
+    private static final int ROW_H = 24;
+    private static final int YES_W = 26, NO_W = 24;
 
-    private final GuiInterfaceTerminal parent;
+    private final GuiScreen parent;
     private final AutoBind.Result result;
-    private int left, top, w, visibleRows, scroll;
-    private List<String> tooltip;
-    private int tipX, tipY;
+    private final ScrollList list = new ScrollList(ROW_H);
+    private FlatButton apply;
 
-    public GuiAutoBind(GuiInterfaceTerminal parent, AutoBind.Result result) {
+    public GuiAutoBind(GuiScreen parent, AutoBind.Result result) {
         this.parent = parent;
         this.result = result;
+        lists.add(list);
     }
 
     @Override
     public void initGui() {
-        w = Math.min(width - 20, 470);
-        left = (width - w) / 2;
-        top = 44;
-        visibleRows = Math.max(1, (height - top - 32) / ROW_H);
-        buttonList.clear();
-        buttonList.add(new GuiButton(0, left, height - 24, 80, 20, "Accept all"));
-        buttonList.add(new GuiButton(1, left + w - 160, height - 24, 76, 20, "Cancel"));
-        buttonList.add(new GuiButton(2, left + w - 80, height - 24, 80, 20, "Apply"));
-        clampScroll();
-    }
-
-    @Override
-    public boolean doesGuiPauseGame() {
-        return false;
+        layout(520, 400);
+        Ui.loadMachineIcons();
+        int top = py + HEADER + 20;
+        list.place(px + PAD, top, pw - PAD * 2, py + ph - FOOTER - 2 - top);
+        list.setCount(rows().size());
+        button(0, px + PAD, footerY(), 70, "Accept all", FlatButton.Kind.NORMAL);
+        button(1, px + pw - PAD - 134, footerY(), 60, "Cancel", FlatButton.Kind.NORMAL);
+        apply = button(2, px + pw - PAD - 70, footerY(), 70, "Apply", FlatButton.Kind.PRIMARY);
     }
 
     private List<AutoBind.Suggestion> rows() {
         return result.suggestions;
     }
 
-    private int yesX() {
-        return left;
-    }
-
-    private int noX() {
-        return left + YES_W + 2;
-    }
-
     private int nameX() {
-        return noX() + NO_W + 6;
+        return list.x + 4 + YES_W + 2 + NO_W + 8;
+    }
+
+    private int nameW() {
+        return (list.x + list.rowW() - nameX() - 20) * 42 / 100;
     }
 
     private int targetX() {
-        return nameX() + NAME_W + 18;
+        return nameX() + nameW() + 16;
     }
 
-    private int noteX() {
-        return targetX() + TARGET_W + 6;
+    private int targetW() {
+        return list.x + list.rowW() - 4 - targetX();
     }
 
-    private int rowAt(int my) {
-        if (my < top || my >= top + visibleRows * ROW_H) return -1;
-        int i = scroll + (my - top) / ROW_H;
-        return i < rows().size() ? i : -1;
-    }
-
-    private void clampScroll() {
-        scroll = Math.max(0, Math.min(scroll, rows().size() - visibleRows));
-    }
-
-    // ------------------------------------------------------------------ drawing
+    // ---------------------------------------------------------------- drawing
 
     @Override
-    public void drawScreen(int mx, int my, float partial) {
-        drawDefaultBackground();
-        tooltip = null;
-        drawCenteredString(
-            fontRendererObj,
-            "Auto-bind - " + rows().size() + " guess(es) from interface names",
-            width / 2,
-            8,
-            0xFFFFFF);
+    protected String title() {
+        return "Auto-bind";
+    }
+
+    @Override
+    protected String summary() {
         List<String> notes = new ArrayList<>();
+        notes.add(rows().size() + (rows().size() == 1 ? " guess" : " guesses"));
         if (result.alreadyBound > 0) notes.add(result.alreadyBound + " already bound");
         if (result.denied > 0) notes.add(result.denied + " denied before");
-        if (result.unrecognised > 0) notes.add(result.unrecognised + " names not recognised");
-        drawCenteredString(
-            fontRendererObj,
-            EnumChatFormatting.GRAY + "Yes / No each guess, then Apply. Click a machine to try the next guess."
-                + (notes.isEmpty() ? "" : " (" + String.join(", ", notes) + ")"),
-            width / 2,
-            20,
-            0xFFFFFF);
-        drawString(fontRendererObj, EnumChatFormatting.GRAY + "Interface", nameX(), 32, 0xFFFFFF);
-        drawString(fontRendererObj, EnumChatFormatting.GRAY + "Machine + circuit", targetX(), 32, 0xFFFFFF);
+        if (result.unrecognised > 0) notes.add(result.unrecognised + " not recognised");
+        return String.join(", ", notes);
+    }
+
+    @Override
+    protected void drawContents(int mx, int my) {
+        int cy = py + HEADER + 8;
+        Ui.text("Interface", nameX(), cy, Ui.MUTED);
+        Ui.text("Guess", targetX(), cy, Ui.MUTED);
+        Ui.round(list.x - 1, list.y - 1, list.w + 2, list.h + 2, Ui.INSET);
+
+        int accepted = 0;
+        for (AutoBind.Suggestion s : rows()) if (s.state != AutoBind.State.UNDECIDED) accepted++;
+        apply.displayString = accepted == 0 ? "Apply" : "Apply (" + accepted + ")";
+        apply.enabled = accepted > 0;
 
         if (rows().isEmpty()) {
-            drawCenteredString(
-                fontRendererObj,
-                "Nothing to suggest. Name interfaces like \"LCR [3]\" or \"Mixing [2]\".",
-                width / 2,
-                top + 20,
-                0xAAAAAA);
+            Ui.textCenter("Nothing to suggest.", list.x + list.w / 2, list.y + 20, Ui.TEXT);
+            Ui.textCenter(
+                Ui.fit("Name interfaces like \"LCR [3]\", \"Mixing [2]\" or \"Extruder (Gear)\".", list.w - 10),
+                list.x + list.w / 2,
+                list.y + 34,
+                Ui.MUTED);
+            return;
         }
-        for (int i = scroll; i < Math.min(rows().size(), scroll + visibleRows); i++) {
-            drawRow(rows().get(i), top + (i - scroll) * ROW_H, mx, my);
-        }
-        if (rows().size() > visibleRows) {
-            String s = (scroll + 1) + "-" + Math.min(rows().size(), scroll + visibleRows) + " of " + rows().size();
-            drawCenteredString(fontRendererObj, s, width / 2, height - 18, 0xAAAAAA);
-        }
-        super.drawScreen(mx, my, partial);
-        if (tooltip != null) drawHoveringText(tooltip, tipX, tipY, fontRendererObj);
+        list.advance();
+        boolean inside = list.over(mx, my);
+        int hmy = inside ? my : -1;
+        Ui.clip(list.x, list.y, list.w, list.h);
+        for (int i = list.first(); i < list.end(); i++) drawRow(rows().get(i), list.rowY(i), mx, hmy);
+        Ui.unclip();
+        list.drawBar(mx, my);
     }
 
     private void drawRow(AutoBind.Suggestion s, int y, int mx, int my) {
-        int bg = switch (s.state) {
-            case ACCEPT -> 0x6020A020;
-            case DENY -> 0x60A02020;
-            default -> 0x50000000;
-        };
-        drawRect(left, y, left + w, y + ROW_H - 2, bg);
-        int cy = y + 2;
+        int w = list.rowW();
+        boolean yes = s.state == AutoBind.State.ACCEPT, no = s.state == AutoBind.State.DENY;
+        Ui.rect(list.x, y, w, ROW_H - 1, yes ? 0xFF1D3A2C : no ? 0xFF3A2224 : Ui.ROW);
+        choice(list.x + 4, y + 4, YES_W, "Yes", yes, Ui.GREEN, mx, my);
+        choice(list.x + 6 + YES_W, y + 4, NO_W, "No", no, Ui.RED, mx, my);
 
-        box(yesX(), cy, YES_W, "Yes", s.state == AutoBind.State.ACCEPT, 0xFF2E7D32, mx, my);
-        box(noX(), cy, NO_W, "No", s.state == AutoBind.State.DENY, 0xFF8E2424, mx, my);
-
-        String name = fontRendererObj.trimStringToWidth(s.interfaceName, NAME_W);
-        drawString(fontRendererObj, name, nameX(), cy + 4, 0xFFFFFF);
-        if (in(mx, my, nameX(), cy, NAME_W, 16)) {
+        Ui.text(Ui.fit(s.interfaceName, nameW()), nameX(), y + 3, no ? Ui.MUTED : Ui.TEXT);
+        Ui.text(Ui.fit(s.ref.x + ", " + s.ref.y + ", " + s.ref.z, nameW()), nameX(), y + 13, Ui.FAINT);
+        if (Ui.in(mx, my, nameX(), y, nameW(), ROW_H - 1)) {
+            AutoBind.Parsed p = AutoBind.parse(s.interfaceName);
             tip(
                 mx,
                 my,
                 s.interfaceName,
-                EnumChatFormatting.GRAY + "" + s.ref.x + ", " + s.ref.y + ", " + s.ref.z + " (dim " + s.ref.dim + ")",
-                EnumChatFormatting.GRAY + "Read as: \"" + s.label + "\", circuit " + s.circuit);
+                gray("Dimension " + s.ref.dim),
+                gray("Read as \"" + p.name + "\", circuit " + p.circuit));
         }
-        drawString(fontRendererObj, "->", targetX() - 14, cy + 4, 0xAAAAAA);
+        Ui.arrow(targetX() - 12, y + 9, Ui.FAINT);
 
         Target t = s.target();
-        boolean over = in(mx, my, targetX(), cy, TARGET_W, 16);
-        drawRect(targetX(), cy, targetX() + TARGET_W, cy + 16, over ? 0xFF555555 : 0xFF333333);
-        String c = "c" + t.circuit;
-        int cw = fontRendererObj.getStringWidth(c);
-        String more = s.machines.size() > 1 ? " (" + (s.choice + 1) + "/" + s.machines.size() + ")" : "";
-        int mw = fontRendererObj.getStringWidth(more);
-        String m = fontRendererObj.trimStringToWidth(t.machine, TARGET_W - 12 - cw - mw);
-        drawString(fontRendererObj, m + EnumChatFormatting.DARK_GRAY + more, targetX() + 3, cy + 4, 0xFFFFFF);
-        drawString(fontRendererObj, c, targetX() + TARGET_W - 3 - cw, cy + 4, 0xAAAAAA);
+        int x = targetX(), tw = targetW();
+        boolean many = s.options.size() > 1, over = Ui.in(mx, my, x, y + 1, tw, ROW_H - 3);
+        Ui.round(x, y + 1, tw, ROW_H - 3, over && many ? Ui.CONTROL_HOVER : Ui.CONTROL);
+        Ui.machine(t.machine, x + 3, y + 3);
+        String more = many ? (s.choice + 1) + "/" + s.options.size() : "";
+        Ui.textRight(more, x + tw - 4, y + 3, Ui.MUTED);
+        Ui.text(Ui.fit(t.machine, tw - 30 - Ui.width(more)), x + 23, y + 3, no ? Ui.MUTED : Ui.TEXT);
+        String note = note(s);
+        if (note != null) Ui.textRight(note, x + tw - 4, y + 12, Ui.MUTED);
+        int sx = x + 23;
+        ItemStack mold = Molds.icon(t.mold);
+        String setup = mold == null ? "circuit " + t.circuit : t.setup();
+        Ui.text(Ui.fit(setup, tw - 30 - (note == null ? 0 : Ui.width(note))), sx, y + 12, 0xFF9CC7F5);
         if (over) {
             List<String> lines = new ArrayList<>();
             lines.add(t.longName());
-            if (s.machines.size() > 1) {
-                lines.add(EnumChatFormatting.GRAY + "Other guesses (click / right-click to switch):");
-                for (int i = 0; i < s.machines.size(); i++) {
-                    lines.add(
-                        (i == s.choice ? EnumChatFormatting.WHITE + "> " : EnumChatFormatting.GRAY + "  ")
-                            + s.machines.get(i));
-                }
+            for (String n : Molds.fullNames(t.mold)) lines.add(gray("Needs " + n + " in the machine"));
+            if (note != null) lines.add(gray("Patterns are shared with " + note.substring(2) + " for this machine"));
+            if (many) {
+                lines.add(EnumChatFormatting.AQUA + "Click or right-click for another guess:");
+                for (int i = 0; i < s.options.size(); i++) lines.add(
+                    (i == s.choice ? EnumChatFormatting.WHITE + "> " : EnumChatFormatting.GRAY + "  ")
+                        + s.options.get(i)
+                            .longName());
             }
             tip(mx, my, lines);
         }
-
-        String note = note(s);
-        if (note != null) {
-            int nw = left + w - noteX() - 2;
-            drawString(fontRendererObj, fontRendererObj.trimStringToWidth(note, nw), noteX(), cy + 4, 0xAAAAAA);
-            if (in(mx, my, noteX(), cy, nw, 16)) tip(
-                mx,
-                my,
-                t.longName() + " " + note,
-                EnumChatFormatting.GRAY + "A machine can have several interfaces;",
-                EnumChatFormatting.GRAY + "uploads go to whichever has the most free slots.");
-        }
     }
 
-    /**
-     * How many other interfaces this machine + circuit would share patterns with (already bound, or accepted in another
-     * row), or null if none. A machine may have any number of interfaces; uploads spread across them.
-     */
+    private void choice(int x, int y, int w, String text, boolean on, int color, int mx, int my) {
+        boolean over = Ui.in(mx, my, x, y, w, 15);
+        Ui.round(x, y, w, 15, on ? color : over ? Ui.CONTROL_HOVER : Ui.CONTROL);
+        Ui.textCenter(text, x + w / 2, y + 4, on ? 0xFF11161C : over ? Ui.TEXT : Ui.MUTED);
+    }
+
+    /** "+ 3 others": interfaces already bound to this target or accepted in other rows; null if none. */
     private String note(AutoBind.Suggestion s) {
         Target t = s.target();
         int others = ModData.getBindings(t)
@@ -206,68 +174,24 @@ public class GuiAutoBind extends GuiScreen {
                     .equals(t)
                 && !ModData.isBoundTo(t, o.ref)) others++;
         }
-        if (others == 0) return null;
-        return "+ " + others + " other interface" + (others == 1 ? "" : "s");
+        return others == 0 ? null : "+ " + Ui.plural(others, "other");
     }
 
-    private void box(int x, int y, int bw, String text, boolean on, int onColor, int mx, int my) {
-        boolean over = in(mx, my, x, y, bw, 16);
-        drawRect(x, y, x + bw, y + 16, on ? onColor : over ? 0xFF555555 : 0xFF333333);
-        drawCenteredString(fontRendererObj, text, x + bw / 2, y + 4, on ? 0xFFFFFF : 0xBBBBBB);
-    }
-
-    private static boolean in(int mx, int my, int x, int y, int w, int h) {
-        return mx >= x && mx < x + w && my >= y && my < y + h;
-    }
-
-    private void tip(int mx, int my, String... lines) {
-        List<String> l = new ArrayList<>();
-        for (String s : lines) l.add(s);
-        tip(mx, my, l);
-    }
-
-    private void tip(int mx, int my, List<String> lines) {
-        tooltip = lines;
-        tipX = mx;
-        tipY = my;
-    }
-
-    // ------------------------------------------------------------------ input
+    // ---------------------------------------------------------------- input
 
     @Override
-    protected void mouseClicked(int mx, int my, int button) {
-        super.mouseClicked(mx, my, button);
-        int row = rowAt(my);
-        if (row < 0) return;
-        AutoBind.Suggestion s = rows().get(row);
-        int cy = top + (row - scroll) * ROW_H + 2;
-        if (button == 0 && in(mx, my, yesX(), cy, YES_W, 16)) {
-            setState(s, s.state == AutoBind.State.ACCEPT ? AutoBind.State.UNDECIDED : AutoBind.State.ACCEPT);
-        } else if (button == 0 && in(mx, my, noX(), cy, NO_W, 16)) {
-            setState(s, s.state == AutoBind.State.DENY ? AutoBind.State.UNDECIDED : AutoBind.State.DENY);
-        } else if (in(mx, my, targetX(), cy, TARGET_W, 16) && s.machines.size() > 1) {
-            int n = s.machines.size();
-            s.choice = Math.floorMod(s.choice + (button == 1 ? -1 : 1), n);
-            if (s.state == AutoBind.State.ACCEPT) setState(s, AutoBind.State.ACCEPT);
+    protected void clicked(int mx, int my, int button) {
+        int i = list.at(mx, my);
+        if (i < 0) return;
+        AutoBind.Suggestion s = rows().get(i);
+        int y = list.rowY(i);
+        if (button == 0 && Ui.in(mx, my, list.x + 4, y + 4, YES_W, 15)) {
+            s.state = s.state == AutoBind.State.ACCEPT ? AutoBind.State.UNDECIDED : AutoBind.State.ACCEPT;
+        } else if (button == 0 && Ui.in(mx, my, list.x + 6 + YES_W, y + 4, NO_W, 15)) {
+            s.state = s.state == AutoBind.State.DENY ? AutoBind.State.UNDECIDED : AutoBind.State.DENY;
+        } else if (Ui.in(mx, my, targetX(), y + 1, targetW(), ROW_H - 3)) {
+            s.choice = Math.floorMod(s.choice + (button == 1 ? -1 : 1), s.options.size());
         }
-    }
-
-    private void setState(AutoBind.Suggestion s, AutoBind.State state) {
-        s.state = state;
-    }
-
-    @Override
-    public void handleMouseInput() {
-        super.handleMouseInput();
-        int wheel = Mouse.getEventDWheel();
-        if (wheel == 0) return;
-        scroll += wheel > 0 ? -1 : 1;
-        clampScroll();
-    }
-
-    @Override
-    protected void keyTyped(char c, int key) {
-        if (key == Keyboard.KEY_ESCAPE || key == mc.gameSettings.keyBindInventory.getKeyCode()) back();
     }
 
     @Override
@@ -275,7 +199,7 @@ public class GuiAutoBind extends GuiScreen {
         switch (b.id) {
             case 0 -> {
                 for (AutoBind.Suggestion s : rows()) {
-                    if (s.state == AutoBind.State.UNDECIDED) setState(s, AutoBind.State.ACCEPT);
+                    if (s.state == AutoBind.State.UNDECIDED) s.state = AutoBind.State.ACCEPT;
                 }
             }
             case 1 -> back();
@@ -306,7 +230,8 @@ public class GuiAutoBind extends GuiScreen {
         back();
     }
 
-    private void back() {
+    @Override
+    protected void back() {
         mc.displayGuiScreen(parent);
     }
 }

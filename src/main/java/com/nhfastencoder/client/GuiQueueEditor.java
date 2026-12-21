@@ -8,282 +8,268 @@ import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.gui.inventory.GuiContainerCreative;
 import net.minecraft.client.gui.inventory.GuiInventory;
-import net.minecraft.client.renderer.RenderHelper;
-import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 
 import org.lwjgl.input.Keyboard;
-import org.lwjgl.input.Mouse;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL12;
 
 /**
  * The "picking stage" editor: one row per queued recipe. Click an output to drop it (byproducts), use - / + or the
  * mouse wheel on the multiplier, and click the machine name to change which machine that recipe type goes to.
  */
-public class GuiQueueEditor extends GuiScreen {
+public class GuiQueueEditor extends UiScreen {
 
-    private static final int ROW_H = 22;
-    private static final int REMOVE_W = 12;
-    private static final int MACHINE_W = 96;
-    private static final int MULT_W = 66;
-    private static final int ICON = 18;
+    private static final int ROW_H = 24, ICON = 20, REMOVE_W = 14, MULT_W = 62, MAX_OUTPUTS = 6;
 
+    /** The terminal this was opened from, or null. */
+    private final GuiScreen parent;
     private final boolean backToInventory;
-    private int left, top, w, visibleRows, scroll;
+    private final ScrollList list = new ScrollList(ROW_H);
 
     private GuiTextField machineField;
     private QueuedRecipe editing;
+    private FlatButton clear;
+    private long clearAsked;
 
-    private List<String> tooltip;
-    private int tooltipX, tooltipY;
-
-    public GuiQueueEditor(boolean backToInventory) {
+    public GuiQueueEditor(GuiScreen parent, boolean backToInventory) {
+        this.parent = parent;
         this.backToInventory = backToInventory;
+        lists.add(list);
     }
 
     @Override
     public void initGui() {
-        Keyboard.enableRepeatEvents(true);
-        w = Math.min(width - 20, 520);
-        left = (width - w) / 2;
-        top = 36;
-        visibleRows = Math.max(1, (height - top - 32) / ROW_H);
-        buttonList.clear();
-        buttonList.add(new GuiButton(1, left, height - 24, 90, 20, "Clear queue"));
-        buttonList.add(new GuiButton(0, left + w - 90, height - 24, 90, 20, "Done"));
-        clampScroll();
+        layout(580, 420);
+        Ui.loadMachineIcons();
+        commitEdit();
+        int top = py + HEADER + 20;
+        list.place(px + PAD, top, pw - PAD * 2, py + ph - FOOTER - 2 - top);
+        list.setCount(ModData.queue.size());
+        clear = button(1, px + PAD, footerY(), 90, "Clear queue", FlatButton.Kind.DANGER);
+        button(0, px + pw - PAD - 60, footerY(), 60, "Done", FlatButton.Kind.PRIMARY);
     }
 
-    @Override
-    public boolean doesGuiPauseGame() {
-        return false;
-    }
-
-    // ------------------------------------------------------------------ layout helpers
+    // ---------------------------------------------------------------- layout
 
     private int machineX() {
-        return left + REMOVE_W + 4;
+        return list.x + REMOVE_W + 2;
+    }
+
+    private int machineW() {
+        return Math.max(90, Math.min(150, list.w * 26 / 100));
     }
 
     private int inputsX() {
-        return machineX() + MACHINE_W + 6;
+        return machineX() + machineW() + 8;
     }
 
     private int multX() {
-        return left + w - MULT_W;
+        return list.x + list.rowW() - MULT_W - 2;
     }
 
-    private int outputsCount(QueuedRecipe r) {
-        return Math.min(r.outputs.size(), 6);
+    private static int outputsCount(QueuedRecipe r) {
+        return Math.min(r.outputs.size(), MAX_OUTPUTS);
     }
 
     private int outputsX(QueuedRecipe r) {
-        return multX() - 6 - outputsCount(r) * ICON;
+        return multX() - 8 - outputsCount(r) * ICON;
     }
 
     private int maxInputIcons(QueuedRecipe r) {
-        int space = outputsX(r) - 16 - inputsX();
-        return Math.max(1, space / ICON);
+        return Math.max(1, (outputsX(r) - 18 - inputsX()) / ICON);
     }
 
-    private int rowAt(int my) {
-        if (my < top || my >= top + visibleRows * ROW_H) return -1;
-        int i = scroll + (my - top) / ROW_H;
-        return i < ModData.queue.size() ? i : -1;
-    }
-
-    private void clampScroll() {
-        scroll = Math.max(0, Math.min(scroll, ModData.queue.size() - visibleRows));
-    }
-
-    // ------------------------------------------------------------------ drawing
+    // ---------------------------------------------------------------- drawing
 
     @Override
-    public void drawScreen(int mx, int my, float partial) {
-        drawDefaultBackground();
-        tooltip = null;
+    protected String title() {
+        return "Recipe queue";
+    }
+
+    @Override
+    protected String summary() {
+        int skipped = 0;
+        for (QueuedRecipe r : ModData.queue) if (KnownPatterns.alreadyMadeBy(r) != null) skipped++;
+        return Ui.plural(ModData.queue.size(), "recipe") + (skipped > 0 ? ", " + skipped + " skipped" : "");
+    }
+
+    @Override
+    protected void drawContents(int mx, int my) {
+        int cy = py + HEADER + 8;
         List<QueuedRecipe> q = ModData.queue;
-
-        drawCenteredString(
-            fontRendererObj,
-            "NHFastEncoder - " + q.size() + " recipe(s) queued",
-            width / 2,
-            8,
-            0xFFFFFF);
-        drawCenteredString(
-            fontRendererObj,
-            EnumChatFormatting.GRAY + "Click an output to drop it. Wheel or -/+ changes the multiplier (Shift = x10). "
-                + "Click a machine name to change it.",
-            width / 2,
-            20,
-            0xFFFFFF);
-
+        list.setCount(q.size());
+        Ui.round(list.x - 1, list.y - 1, list.w + 2, list.h + 2, Ui.INSET);
+        clear.enabled = !q.isEmpty();
+        clear.displayString = System.currentTimeMillis() - clearAsked < 3000 ? "Click again" : "Clear queue";
         if (q.isEmpty()) {
-            drawCenteredString(
-                fontRendererObj,
-                "Nothing queued. In any inventory screen, hover a bookmark group in NEI and press "
-                    + Keyboard.getKeyName(ClientEvents.PICK.getKeyCode())
-                    + ".",
-                width / 2,
-                top + 20,
-                0xAAAAAA);
+            int y = list.y + 20;
+            Ui.textCenter("Nothing queued", list.x + list.w / 2, y, Ui.TEXT);
+            String hint = "In any inventory screen, hover a bookmark group in NEI and press "
+                + Keyboard.getKeyName(ClientEvents.PICK.getKeyCode())
+                + ".";
+            for (Object l : fontRendererObj.listFormattedStringToWidth(hint, list.w - 30)) {
+                y += 12;
+                Ui.textCenter((String) l, list.x + list.w / 2, y, Ui.MUTED);
+            }
+            return;
         }
+        Ui.text("Machine", machineX() + 3, cy, Ui.MUTED);
+        Ui.text("Inputs", inputsX(), cy, Ui.MUTED);
+        Ui.textRight("Outputs", multX() - 10, cy, Ui.MUTED);
+        Ui.textCenter("Multiplier", multX() + MULT_W / 2, cy, Ui.MUTED);
 
-        for (int i = scroll; i < Math.min(q.size(), scroll + visibleRows); i++) {
-            drawRow(q.get(i), top + (i - scroll) * ROW_H, i, mx, my);
-        }
-
-        if (q.size() > visibleRows) {
-            String s = (scroll + 1) + "-" + Math.min(q.size(), scroll + visibleRows) + " of " + q.size();
-            drawCenteredString(fontRendererObj, s, width / 2, height - 18, 0xAAAAAA);
-        }
-
-        super.drawScreen(mx, my, partial);
-        if (tooltip != null) drawHoveringText(tooltip, tooltipX, tooltipY, fontRendererObj);
+        list.advance();
+        int hmy = list.over(mx, my) ? my : -1;
+        Ui.clip(list.x, list.y, list.w, list.h);
+        for (int i = list.first(); i < list.end(); i++) drawRow(q.get(i), list.rowY(i), i, mx, hmy);
+        Ui.unclip();
+        list.drawBar(mx, my);
     }
 
     private void drawRow(QueuedRecipe r, int y, int index, int mx, int my) {
-        drawRect(left, y, left + w, y + ROW_H - 2, index % 2 == 0 ? 0x40000000 : 0x60000000);
-        int cy = y + 2;
+        Ui.rect(list.x, y, list.rowW(), ROW_H - 1, index % 2 == 0 ? Ui.ROW : Ui.ROW_ALT);
+        int cy = y + 4;
 
-        // remove
-        boolean overRemove = in(mx, my, left, y, REMOVE_W, ROW_H - 2);
-        fontRendererObj.drawString("x", left + 3, cy + 4, overRemove ? 0xFF5555 : 0xAA4444);
+        boolean overRemove = Ui.in(mx, my, list.x, y, REMOVE_W, ROW_H - 1);
+        Ui.cross(list.x + 5, y + 9, overRemove ? Ui.RED : Ui.FAINT);
         if (overRemove) tip(mx, my, "Remove from queue");
 
-        // machine
-        int bx = machineX();
-        if (editing == r && machineField != null) {
-            machineField.drawTextBox();
-        } else {
-            boolean bound = ModData.isBound(r.target());
-            boolean over = in(mx, my, bx, cy, MACHINE_W, 16);
-            drawRect(bx, cy, bx + MACHINE_W, cy + 16, over ? 0xFF555555 : 0xFF333333);
-            String c = "c" + r.circuit;
-            int cw = fontRendererObj.getStringWidth(c);
-            String m = fontRendererObj
-                .trimStringToWidth(r.machine.isEmpty() ? "(none)" : r.machine, MACHINE_W - 10 - cw);
-            fontRendererObj.drawString(m, bx + 3, cy + 4, bound ? 0x55FF55 : 0xFFFF55);
-            fontRendererObj.drawString(c, bx + MACHINE_W - 3 - cw, cy + 4, 0xAAAAAA);
-            if (over) {
-                List<String> t = new ArrayList<>();
-                t.add("Machine: " + r.machine);
-                t.add(
-                    "Circuit: " + r.circuit
-                        + EnumChatFormatting.GRAY
-                        + (r.circuit == 0 ? " (also used when the recipe has none)" : ""));
-                t.add(EnumChatFormatting.GRAY + "The circuit picks the interface; it isn't put in the pattern.");
-                t.add(EnumChatFormatting.GRAY + "NEI recipe type: " + r.recipeName);
-                List<InterfaceRef> refs = ModData.getBindings(r.target());
-                if (refs.isEmpty()) t.add(EnumChatFormatting.YELLOW + "Not bound to an interface yet");
-                else if (refs.size() == 1) t.add(
-                    EnumChatFormatting.GREEN + "Uploads to "
-                        + refs.get(0)
-                            .describe());
-                else {
-                    t.add(EnumChatFormatting.GREEN + "Uploads to one of " + refs.size() + " interfaces:");
-                    for (InterfaceRef ref : refs) t.add(EnumChatFormatting.GRAY + "  " + ref.describe());
-                }
-                t.add(EnumChatFormatting.GRAY + "Click to rename. Applies to every recipe of this type.");
-                tip(mx, my, t);
-            }
-        }
+        drawMachine(r, y, mx, my);
 
         long mult = r.effectiveMultiplier();
-
-        // inputs
         int ix = inputsX();
         int max = maxInputIcons(r);
         int shown = r.inputs.size() > max ? max - 1 : r.inputs.size();
         for (int i = 0; i < shown; i++) {
             long amt = r.inputAmounts.get(i) * mult;
-            drawStack(r.inputs.get(i), ix + i * ICON, cy, amt);
-            if (in(mx, my, ix + i * ICON, cy, 16, 16)) itemTip(mx, my, r.inputs.get(i), amt, null);
+            Ui.item(r.inputs.get(i), ix + i * ICON, cy, amt == 1 ? "" : compact(amt));
+            if (Ui.in(mx, my, ix + i * ICON, cy, 16, 16)) {
+                itemTip(mx, my, r.inputs.get(i), gray("Amount in pattern: " + amt));
+            }
         }
         if (shown < r.inputs.size()) {
-            fontRendererObj.drawString("+" + (r.inputs.size() - shown), ix + shown * ICON + 2, cy + 4, 0xAAAAAA);
+            int mx0 = ix + shown * ICON;
+            Ui.text("+" + (r.inputs.size() - shown), mx0 + 2, cy + 4, Ui.MUTED);
+            if (Ui.in(mx, my, mx0, cy, 16, 16)) {
+                List<String> l = new ArrayList<>();
+                for (int i = shown; i < r.inputs.size(); i++) l.add(
+                    compact(r.inputAmounts.get(i) * mult) + " x "
+                        + r.inputs.get(i)
+                            .getDisplayName());
+                tip(mx, my, l);
+            }
         }
 
-        // arrow
         int ox = outputsX(r);
-        boolean forced = r.forceEncode && ModConfig.skipExisting && KnownPatterns.madeBy(r) != null;
-        fontRendererObj.drawString(forced ? "=>" : "->", ox - 14, cy + 4, forced ? 0xFFAA00 : 0xAAAAAA);
+        boolean forced = isForced(r);
+        Ui.arrow(ox - 13, cy + 6, forced ? Ui.AMBER : Ui.MUTED);
 
-        // outputs
         for (int i = 0; i < outputsCount(r); i++) {
             int x = ox + i * ICON;
             long amt = r.outputAmounts.get(i) * mult;
-            drawStack(r.outputs.get(i), x, cy, amt);
             boolean on = r.outputEnabled.get(i);
+            Ui.item(r.outputs.get(i), x, cy, amt == 1 ? "" : compact(amt));
             if (!on) {
-                GL11.glDisable(GL11.GL_DEPTH_TEST);
-                drawRect(x - 1, cy - 1, x + 17, cy + 17, 0xB0200000);
-                fontRendererObj.drawStringWithShadow("x", x + 5, cy + 4, 0xFF4444);
+                Ui.round(x - 1, cy - 1, 18, 18, 0xC0301518);
+                Ui.cross(x + 6, cy + 6, Ui.RED);
             }
-            if (in(mx, my, x, cy, 16, 16)) {
-                String extra = (r.outputChances.get(i) < 10000 ? "Chance: " + (r.outputChances.get(i) / 100.0) + "%\n"
-                    : "") + (on ? "Click to drop this output" : "Dropped - click to keep it");
-                itemTip(mx, my, r.outputs.get(i), amt, extra);
+            if (Ui.in(mx, my, x, cy, 16, 16)) {
+                int chance = r.outputChances.get(i);
+                itemTip(
+                    mx,
+                    my,
+                    r.outputs.get(i),
+                    gray("Amount in pattern: " + amt),
+                    chance < 10000 ? EnumChatFormatting.AQUA + "Chance: " + (chance / 100.0) + "%" : null,
+                    EnumChatFormatting.AQUA + (on ? "Click to drop this output" : "Dropped. Click to keep it"));
             }
         }
-        if (r.outputs.size() > outputsCount(r)) {
-            fontRendererObj.drawString("+", multX() - 6, cy + 4, 0xAAAAAA);
-        }
+        if (r.outputs.size() > outputsCount(r)) Ui.text("+", multX() - 7, cy + 4, Ui.MUTED);
 
         String made = KnownPatterns.alreadyMadeBy(r);
-        int rx = inputsX() - 2, rw = multX() - 4 - rx;
+        int rx = inputsX() - 3, rw = multX() - 5 - rx;
         if (made != null) {
-            GL11.glDisable(GL11.GL_DEPTH_TEST);
-            drawRect(rx, y, rx + rw, y + ROW_H - 2, 0xD0101010);
-            String t = fontRendererObj.trimStringToWidth("Skipped: " + made, rw - 6);
-            fontRendererObj.drawStringWithShadow(t, rx + 4, cy + 4, 0x88CC88);
-            if (in(mx, my, rx, y, rw, ROW_H - 2)) {
-                List<String> tt = new ArrayList<>();
-                tt.add("Skipped: " + made);
-                tt.add(EnumChatFormatting.GRAY + "Encode leaves this recipe out and removes it from the queue.");
-                tt.add(EnumChatFormatting.AQUA + "Click to encode it anyway.");
-                tip(mx, my, tt);
-            }
-        } else if (forced && in(mx, my, ox - 14, cy, 12, 16)) {
-            tip(mx, my, "Encoding anyway, though it's " + KnownPatterns.madeBy(r) + ". Click to skip it again.");
+            Ui.rect(rx, y, rw, ROW_H - 1, 0xE0181D25);
+            int pw = Ui.pill("Skipped", rx + 4, y + 6, Ui.GREEN);
+            Ui.text(Ui.fit(made, rw - pw - 14), rx + pw + 10, y + 8, Ui.MUTED);
+            if (Ui.in(mx, my, rx, y, rw, ROW_H - 1)) tip(
+                mx,
+                my,
+                "Skipped: " + made,
+                gray("Encode leaves this recipe out and removes it from the queue."),
+                EnumChatFormatting.AQUA + "Click to encode it anyway.");
+        } else if (forced && Ui.in(mx, my, ox - 15, cy, 13, 16)) {
+            tip(
+                mx,
+                my,
+                "Encoding anyway, though it's " + KnownPatterns.madeBy(r) + ".",
+                gray("Click to skip it again."));
         }
 
-        // multiplier
-        int mxl = multX();
+        int m = multX();
         if (r.crafting) {
-            fontRendererObj.drawString("crafting", mxl + 10, cy + 4, 0x888888);
+            Ui.textCenter("crafting", m + MULT_W / 2, y + 8, Ui.FAINT);
         } else {
-            boolean overMinus = in(mx, my, mxl, cy, 12, 16);
-            boolean overPlus = in(mx, my, mxl + MULT_W - 12, cy, 12, 16);
-            fontRendererObj.drawString("-", mxl + 3, cy + 4, overMinus ? 0xFFFFFF : 0xAAAAAA);
-            fontRendererObj.drawString("+", mxl + MULT_W - 9, cy + 4, overPlus ? 0xFFFFFF : 0xAAAAAA);
-            String ms = "x" + r.multiplier;
-            fontRendererObj.drawString(ms, mxl + (MULT_W - fontRendererObj.getStringWidth(ms)) / 2, cy + 4, 0xFFFFFF);
+            step(m, y + 4, "-", mx, my);
+            step(m + MULT_W - 14, y + 4, "+", mx, my);
+            Ui.textCenter("x" + r.multiplier, m + MULT_W / 2, y + 8, r.multiplier > 1 ? 0xFF9CC7F5 : Ui.TEXT);
+            if (Ui.in(mx, my, m, y, MULT_W, ROW_H - 1)) {
+                tip(mx, my, "Multiplier", gray("Scroll, or click - and +. Hold Shift for steps of 10."));
+            }
         }
     }
 
-    private void drawStack(ItemStack s, int x, int y, long amount) {
-        GL11.glPushMatrix();
-        GL11.glEnable(GL12.GL_RESCALE_NORMAL);
-        GL11.glEnable(GL11.GL_DEPTH_TEST);
-        RenderHelper.enableGUIStandardItemLighting();
-        itemRender.zLevel = 100.0F;
-        ItemStack one = s.copy();
-        one.stackSize = 1;
-        itemRender.renderItemAndEffectIntoGUI(fontRendererObj, mc.getTextureManager(), one, x, y);
-        itemRender.renderItemOverlayIntoGUI(
-            fontRendererObj,
-            mc.getTextureManager(),
-            one,
-            x,
-            y,
-            amount == 1 ? "" : compact(amount));
-        itemRender.zLevel = 0.0F;
-        RenderHelper.disableStandardItemLighting();
-        GL11.glDisable(GL11.GL_DEPTH_TEST);
-        GL11.glDisable(GL12.GL_RESCALE_NORMAL);
-        GL11.glPopMatrix();
+    private static boolean isForced(QueuedRecipe r) {
+        return r.forceEncode && ModConfig.skipExisting && KnownPatterns.madeBy(r) != null;
+    }
+
+    private void step(int x, int y, String s, int mx, int my) {
+        boolean over = Ui.in(mx, my, x, y, 14, 15);
+        Ui.round(x, y, 14, 15, over ? Ui.CONTROL_HOVER : Ui.CONTROL);
+        Ui.textCenter(s, x + 7, y + 4, over ? Ui.TEXT : Ui.MUTED);
+    }
+
+    private void drawMachine(QueuedRecipe r, int y, int mx, int my) {
+        int x = machineX(), w = machineW();
+        if (editing == r && machineField != null) {
+            Ui.box(x, y + 3, w, 17, Ui.INSET, Ui.ACCENT);
+            machineField.yPosition = y + 7;
+            machineField.drawTextBox();
+            return;
+        }
+        Target t = r.target();
+        List<InterfaceRef> refs = ModData.routes(t);
+        boolean over = Ui.in(mx, my, x, y + 1, w, ROW_H - 3);
+        Ui.round(x, y + 1, w, ROW_H - 3, over ? Ui.CONTROL_HOVER : Ui.CONTROL);
+        Ui.machine(r.machine, x + 3, y + 3);
+        Ui.text(Ui.fit(r.machine.isEmpty() ? "(none)" : r.machine, w - 34), x + 22, y + 3, Ui.TEXT);
+        Ui.text(
+            Ui.fit(r.mold.isEmpty() ? "circuit " + r.circuit : t.setup(), w - 34),
+            x + 22,
+            y + 12,
+            r.mold.isEmpty() && r.circuit == 0 ? Ui.FAINT : 0xFF9CC7F5);
+        if (refs.isEmpty()) Ui.round(x + w - 9, y + 9, 5, 5, Ui.AMBER);
+        else Ui.check(x + w - 11, y + 8, Ui.GREEN);
+        if (!over) return;
+
+        List<String> l = new ArrayList<>();
+        l.add(r.machine);
+        l.add(gray("Circuit " + r.circuit + (r.circuit == 0 ? ", also used when the recipe has none" : "")));
+        for (String s : Molds.fullNames(r.mold)) l.add(gray(s));
+        l.add(
+            gray(
+                "These pick the interface and stay in the machine."
+                    + (r.recipeName.equals(r.machine) ? "" : " NEI calls it " + r.recipeName + ".")));
+        if (refs.isEmpty()) l.add(EnumChatFormatting.YELLOW + "Not bound to an interface yet");
+        else {
+            l.add(EnumChatFormatting.GREEN + (refs.size() == 1 ? "Uploads to:" : "Uploads to one of:"));
+            for (int i = 0; i < Math.min(6, refs.size()); i++) l.add(
+                gray(
+                    "  " + refs.get(i)
+                        .describe()));
+            if (refs.size() > 6) l.add(gray("  and " + (refs.size() - 6) + " more"));
+        }
+        l.add(EnumChatFormatting.AQUA + "Click to rename it for every recipe of this type");
+        tip(mx, my, l);
     }
 
     private static String compact(long n) {
@@ -296,78 +282,51 @@ public class GuiQueueEditor extends GuiScreen {
         return (n / 1_000_000) + "M";
     }
 
-    private static boolean in(int mx, int my, int x, int y, int w, int h) {
-        return mx >= x && mx < x + w && my >= y && my < y + h;
-    }
-
-    private void tip(int mx, int my, String line) {
-        List<String> t = new ArrayList<>();
-        t.add(line);
-        tip(mx, my, t);
-    }
-
-    private void tip(int mx, int my, List<String> lines) {
-        tooltip = lines;
-        tooltipX = mx;
-        tooltipY = my;
-    }
-
-    @SuppressWarnings("unchecked")
-    private void itemTip(int mx, int my, ItemStack s, long amount, String extra) {
-        List<String> t = new ArrayList<>();
-        try {
-            t.addAll(s.getTooltip(mc.thePlayer, mc.gameSettings.advancedItemTooltips));
-        } catch (Exception e) {
-            t.add(s.getDisplayName());
-        }
-        t.add(EnumChatFormatting.GRAY + "Amount in pattern: " + amount);
-        if (extra != null) for (String l : extra.split("\n")) t.add(EnumChatFormatting.AQUA + l);
-        tip(mx, my, t);
-    }
-
-    // ------------------------------------------------------------------ input
+    // ---------------------------------------------------------------- input
 
     @Override
     protected void mouseClicked(int mx, int my, int button) {
         if (machineField != null) {
-            if (in(mx, my, machineField.xPosition, machineField.yPosition, machineField.width, machineField.height)) {
-                machineField.mouseClicked(mx, my, button);
+            if (Ui.in(mx, my, machineX(), machineField.yPosition - 4, machineW(), 17)) {
+                machineField.mouseClicked(mx, machineField.yPosition + 1, button);
                 return;
             }
             commitEdit();
         }
         super.mouseClicked(mx, my, button);
+    }
 
-        int row = rowAt(my);
-        if (row < 0 || button != 0) return;
+    @Override
+    protected void clicked(int mx, int my, int button) {
+        int row = list.at(mx, my);
+        if (row < 0 || row >= ModData.queue.size() || button != 0) return;
         QueuedRecipe r = ModData.queue.get(row);
-        int y = top + (row - scroll) * ROW_H;
-        int cy = y + 2;
+        int y = list.rowY(row), cy = y + 4;
 
-        if (in(mx, my, left, y, REMOVE_W, ROW_H - 2)) {
+        if (Ui.in(mx, my, list.x, y, REMOVE_W, ROW_H - 1)) {
             ModData.queue.remove(row);
-            clampScroll();
+            list.setCount(ModData.queue.size());
             ModData.save();
             return;
         }
-        int rx = inputsX() - 2;
-        if (KnownPatterns.alreadyMadeBy(r) != null && in(mx, my, rx, y, multX() - 4 - rx, ROW_H - 2)) {
+        if (Ui.in(mx, my, machineX(), y + 1, machineW(), ROW_H - 3)) {
+            startEdit(r, y);
+            return;
+        }
+        int rx = inputsX() - 3;
+        if (KnownPatterns.alreadyMadeBy(r) != null && Ui.in(mx, my, rx, y, multX() - 5 - rx, ROW_H - 1)) {
             r.forceEncode = true;
             ModData.save();
             return;
         }
-        if (r.forceEncode && in(mx, my, outputsX(r) - 14, cy, 12, 16)) {
+        int ox = outputsX(r);
+        if (isForced(r) && Ui.in(mx, my, ox - 15, cy, 13, 16)) {
             r.forceEncode = false;
             ModData.save();
             return;
         }
-        if (in(mx, my, machineX(), cy, MACHINE_W, 16)) {
-            startEdit(r, cy);
-            return;
-        }
-        int ox = outputsX(r);
         for (int i = 0; i < outputsCount(r); i++) {
-            if (in(mx, my, ox + i * ICON, cy, 16, 16)) {
+            if (Ui.in(mx, my, ox + i * ICON, cy, 16, 16)) {
                 r.outputEnabled.set(i, !r.outputEnabled.get(i));
                 ModData.save();
                 return;
@@ -375,8 +334,8 @@ public class GuiQueueEditor extends GuiScreen {
         }
         if (!r.crafting) {
             int step = isShiftKeyDown() ? 10 : 1;
-            if (in(mx, my, multX(), cy, 12, 16)) changeMult(r, -step);
-            else if (in(mx, my, multX() + MULT_W - 12, cy, 12, 16)) changeMult(r, step);
+            if (Ui.in(mx, my, multX(), y + 4, 14, 15)) changeMult(r, -step);
+            else if (Ui.in(mx, my, multX() + MULT_W - 14, y + 4, 14, 15)) changeMult(r, step);
         }
     }
 
@@ -386,24 +345,17 @@ public class GuiQueueEditor extends GuiScreen {
     }
 
     @Override
-    public void handleMouseInput() {
-        super.handleMouseInput();
-        int wheel = Mouse.getEventDWheel();
-        if (wheel == 0) return;
-        int mx = Mouse.getEventX() * width / mc.displayWidth;
-        int my = height - Mouse.getEventY() * height / mc.displayHeight - 1;
-        int row = rowAt(my);
-        if (row >= 0 && mx >= multX() && !ModData.queue.get(row).crafting) {
-            changeMult(ModData.queue.get(row), (wheel > 0 ? 1 : -1) * (isShiftKeyDown() ? 10 : 1));
-        } else {
-            scroll += wheel > 0 ? -1 : 1;
-            clampScroll();
-        }
+    protected boolean wheel(int mx, int my, int notches) {
+        int row = list.at(mx, my);
+        if (row < 0 || mx < multX() || ModData.queue.get(row).crafting) return false;
+        changeMult(ModData.queue.get(row), notches * (isShiftKeyDown() ? 10 : 1));
+        return true;
     }
 
     private void startEdit(QueuedRecipe r, int y) {
         editing = r;
-        machineField = new GuiTextField(fontRendererObj, machineX(), y, MACHINE_W, 16);
+        machineField = new GuiTextField(fontRendererObj, machineX() + 4, y + 7, machineW() - 8, 9);
+        machineField.setEnableBackgroundDrawing(false);
         machineField.setMaxStringLength(48);
         machineField.setText(r.machine);
         machineField.setFocused(true);
@@ -413,7 +365,10 @@ public class GuiQueueEditor extends GuiScreen {
         if (editing != null && machineField != null) {
             String t = machineField.getText()
                 .trim();
-            if (!t.isEmpty() && !t.equals(editing.machine)) ModData.setMachine(editing, t);
+            if (!t.isEmpty() && !t.equals(editing.machine)) {
+                ModData.setMachine(editing, t);
+                Ui.loadMachineIcons();
+            }
         }
         editing = null;
         machineField = null;
@@ -421,56 +376,49 @@ public class GuiQueueEditor extends GuiScreen {
 
     @Override
     protected void keyTyped(char c, int key) {
-        if (machineField != null) {
-            if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) {
-                commitEdit();
-            } else if (key == Keyboard.KEY_ESCAPE) {
-                editing = null;
-                machineField = null;
-            } else {
-                machineField.textboxKeyTyped(c, key);
-            }
-            return;
-        }
-        if (key == Keyboard.KEY_ESCAPE || key == mc.gameSettings.keyBindInventory.getKeyCode()) {
-            close();
+        if (machineField == null) {
+            super.keyTyped(c, key);
+        } else if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) {
+            commitEdit();
+        } else if (key == Keyboard.KEY_ESCAPE) {
+            editing = null;
+            machineField = null;
+        } else {
+            machineField.textboxKeyTyped(c, key);
         }
     }
 
     @Override
     public void updateScreen() {
+        super.updateScreen();
         if (machineField != null) machineField.updateCursorCounter();
     }
 
     @Override
     protected void actionPerformed(GuiButton b) {
         if (b.id == 0) {
-            close();
+            back();
         } else if (b.id == 1) {
-            if (isShiftKeyDown()) {
+            if (System.currentTimeMillis() - clearAsked < 3000) {
                 ModData.queue.clear();
                 ModData.save();
-                scroll = 0;
-            } else {
-                b.displayString = "Shift-click to clear";
-            }
-        }
-    }
-
-    private void close() {
-        commitEdit();
-        if (!backToInventory || mc.thePlayer == null) {
-            mc.displayGuiScreen(null);
-        } else if (mc.playerController.isInCreativeMode()) {
-            mc.displayGuiScreen(new GuiContainerCreative(mc.thePlayer));
-        } else {
-            mc.displayGuiScreen(new GuiInventory(mc.thePlayer));
+                clearAsked = 0;
+            } else clearAsked = System.currentTimeMillis();
         }
     }
 
     @Override
+    protected void back() {
+        commitEdit();
+        if (parent != null) mc.displayGuiScreen(parent);
+        else if (!backToInventory || mc.thePlayer == null) mc.displayGuiScreen(null);
+        else if (mc.playerController.isInCreativeMode()) mc.displayGuiScreen(new GuiContainerCreative(mc.thePlayer));
+        else mc.displayGuiScreen(new GuiInventory(mc.thePlayer));
+    }
+
+    @Override
     public void onGuiClosed() {
-        Keyboard.enableRepeatEvents(false);
+        super.onGuiClosed();
         commitEdit();
         ModData.save();
     }

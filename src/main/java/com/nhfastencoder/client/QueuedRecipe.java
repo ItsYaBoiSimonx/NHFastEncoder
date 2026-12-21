@@ -38,6 +38,8 @@ public class QueuedRecipe {
      * Programmed circuit the recipe needs (0 when it has none). Used to pick the interface; never put in the pattern.
      */
     public int circuit;
+    /** Mold, extruder shape etc. the recipe needs but doesn't use up; see {@link Molds}. Picks the interface too. */
+    public String mold = "";
     /** Set in the editor to encode this recipe even though the system can already craft its output. */
     public boolean forceEncode;
 
@@ -55,7 +57,7 @@ public class QueuedRecipe {
     }
 
     public Target target() {
-        return new Target(machine, circuit);
+        return new Target(machine, circuit, mold);
     }
 
     public int enabledOutputCount() {
@@ -81,14 +83,12 @@ public class QueuedRecipe {
 
     /** Identity used to avoid queueing the same recipe twice. Ignores edits. */
     public String identity() {
-        return identityAt(circuit);
+        return "c" + circuit + "|m" + mold + "|" + contents();
     }
 
-    /** {@link #identity()} as if the recipe had this circuit. */
-    public String identityAt(int c) {
-        StringBuilder sb = new StringBuilder(handlerName).append("|c")
-            .append(c)
-            .append('|');
+    /** The recipe type, inputs and outputs, without the circuit and mold. */
+    public String contents() {
+        StringBuilder sb = new StringBuilder(handlerName).append('|');
         for (int i = 0; i < inputs.size(); i++) appendStack(sb, inputs.get(i), inputAmounts.get(i));
         sb.append("->");
         for (int i = 0; i < outputs.size(); i++) appendStack(sb, outputs.get(i), outputAmounts.get(i));
@@ -122,6 +122,7 @@ public class QueuedRecipe {
         tag.setInteger("mult", multiplier);
         tag.setString("machine", machine);
         tag.setInteger("circuit", circuit);
+        tag.setString("mold", mold);
         tag.setBoolean("force", forceEncode);
         NBTTagList in = new NBTTagList();
         for (int i = 0; i < inputs.size(); i++) {
@@ -150,6 +151,7 @@ public class QueuedRecipe {
         r.multiplier = Math.max(1, tag.getInteger("mult"));
         r.machine = tag.getString("machine");
         r.circuit = tag.getInteger("circuit");
+        r.mold = tag.getString("mold");
         r.forceEncode = tag.getBoolean("force");
         NBTTagList in = tag.getTagList("in", 10);
         for (int i = 0; i < in.tagCount(); i++) {

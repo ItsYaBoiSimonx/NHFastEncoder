@@ -277,8 +277,7 @@ public final class EncodeRunner {
         ModData.pending.add(
             new ModData.PendingPattern(
                 tag,
-                f.recipe.machine,
-                f.recipe.circuit,
+                f.recipe.target(),
                 Chat.label(f.recipe),
                 KnownPatterns.key(f.recipe.displayStack())));
         encoded++;
