@@ -101,6 +101,27 @@ public final class RecipeCapture {
         return !i.isEmpty() && (i.getChance() <= 0 || circuit(i) >= 0);
     }
 
+    /** The circuit and molds of a recipe, as items. */
+    static List<ItemStack> setupStacks(EmiRecipe recipe) {
+        List<ItemStack> out = new ArrayList<>();
+        List<EmiIngredient> all = new ArrayList<>();
+        for (EmiIngredient i : recipe.getInputs()) if (staysInMachine(i)) all.add(i);
+        all.addAll(recipe.getCatalysts());
+        for (EmiIngredient i : all) {
+            if (i.isEmpty() || !(i.getEmiStacks()
+                .get(0)
+                .getKey() instanceof Item item)) continue;
+            int c = circuit(i);
+            ItemStack s = c >= 0 ? SetupItems.circuit(c) : new ItemStack(item);
+            CompoundTag nbt = i.getEmiStacks()
+                .get(0)
+                .getNbt();
+            if (c < 0 && nbt != null) s.setTag(nbt.copy());
+            out.add(s);
+        }
+        return out;
+    }
+
     /** Notes a circuit or mold the machine has to be set up with. */
     private static void setup(QueuedRecipe q, EmiIngredient i, TreeSet<String> molds) {
         if (i.isEmpty()) return;

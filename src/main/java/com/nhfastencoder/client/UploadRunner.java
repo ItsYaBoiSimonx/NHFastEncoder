@@ -58,20 +58,50 @@ public final class UploadRunner {
         warnedMissing.clear();
         uploaded = failed = 0;
         Set<String> unbound = new TreeSet<>();
+        List<ModData.PendingPattern> outdated = new ArrayList<>();
         for (ModData.PendingPattern p : ModData.pending) {
-            if (ModData.routes(p.target)
+            if (!routes(p).isEmpty()) jobs.add(p);
+            else if (ModData.routes(p.target)
                 .isEmpty()) unbound.add(p.target.shortName());
-            else jobs.add(p);
+            else outdated.add(p);
         }
+        encodeAgain(outdated);
         if (!unbound.isEmpty()) {
             Chat.warn("No provider bound for: " + String.join(", ", unbound) + ". Those patterns stay in your inventory.");
         }
         if (jobs.isEmpty()) {
-            Chat.warn("Nothing to upload.");
+            if (outdated.isEmpty()) Chat.warn("Nothing to upload.");
             return;
         }
         state = State.PICK;
         status = "Uploading...";
+    }
+
+    /** Providers that work with this very pattern: the circuit has to be in the pattern or in the machine. */
+    private static List<ProviderRef> routes(ModData.PendingPattern p) {
+        return p.recipe == null || p.recipe.crafting() ? ModData.routes(p.target)
+            : ModData.routes(p.target, p.carriesSetup);
+    }
+
+    /** Puts recipes back in the queue whose machine was bound differently after they were encoded. */
+    private static void encodeAgain(List<ModData.PendingPattern> outdated) {
+        if (outdated.isEmpty()) return;
+        Set<String> machines = new TreeSet<>();
+        List<QueuedRecipe> back = new ArrayList<>();
+        for (ModData.PendingPattern p : outdated) {
+            machines.add(p.target.machine);
+            back.add(p.recipe);
+        }
+        ModData.pending.removeAll(outdated);
+        ModData.addAll(back);
+        ModData.save();
+        status = Ui.plural(outdated.size(), "recipe") + " back in the queue, encode again.";
+        Chat.warn(
+            "The binding of " + String.join(", ", machines)
+                + " changed between \"all circuits\" and a single circuit, so "
+                + Ui.plural(outdated.size(), "pattern")
+                + " in your inventory won't work there. The recipes are back in the queue: encode them again."
+                + " Shift-right-click with an old pattern in your hand to blank it.");
     }
 
     private static void finish(String reason) {
@@ -118,7 +148,7 @@ public final class UploadRunner {
             return;
         }
         List<ProviderAccess.Entry> all = ProviderAccess.entries(mc.screen), entries = new ArrayList<>();
-        for (ProviderRef ref : ModData.routes(current.target)) {
+        for (ProviderRef ref : routes(current)) {
             ProviderAccess.Entry e = ProviderAccess.find(all, ref);
             if (e != null) entries.add(e);
             else if (warnedMissing.add(ref.describe())) Chat.warn(

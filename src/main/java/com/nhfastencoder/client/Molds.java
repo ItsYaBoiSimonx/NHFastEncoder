@@ -2,10 +2,10 @@ package com.nhfastencoder.client;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -29,7 +29,7 @@ public final class Molds {
     /** "Extruder Mold (Gear)" -> "Gear" */
     private static final Pattern IN_BRACKETS = Pattern.compile("^.*\\(([^()]+)\\)\\s*$");
 
-    private static final Map<String, List<Item>> items = new HashMap<>();
+    private static final Map<String, List<Item>> items = new ConcurrentHashMap<>();
     private static List<String> shapeKeys;
 
     private Molds() {}
@@ -46,7 +46,8 @@ public final class Molds {
     // ---------------------------------------------------------------- showing them
 
     /** The items behind a key, skipping any that no longer exist. */
-    private static List<Item> items(String key) {
+    static List<Item> items(String key) {
+        if (key.isEmpty()) return List.of();
         return items.computeIfAbsent(key, k -> {
             List<Item> out = new ArrayList<>();
             for (String one : k.split(Pattern.quote(JOIN))) {

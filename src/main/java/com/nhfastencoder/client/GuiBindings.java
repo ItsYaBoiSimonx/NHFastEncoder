@@ -105,7 +105,7 @@ public class GuiBindings extends UiScreen {
             // Start on something in the list; the terminal's machine may not need binding.
             if (filter == TO_BIND && Selection.get() != null && !needsBinding(Selection.get())) Selection.set(null);
             rebuildMachines();
-            if (Selection.get() == null && !machines.isEmpty()) Selection.set(machines.get(0));
+            for (Target t : machines) if (Selection.get() == null && passes(t)) Selection.set(t);
         }
         rebuildMachines();
         rebuildInterfaces(true); // also after Auto-bind, which returns here
@@ -126,7 +126,10 @@ public class GuiBindings extends UiScreen {
     private static List<Target> allTargets() {
         TreeSet<Target> set = new TreeSet<>(ModData.knownTargets());
         // One provider can also take every mold, so offer that next to the single molds.
-        for (Target t : new ArrayList<>(set)) set.add(t.anyMold());
+        for (Target t : new ArrayList<>(set)) {
+            set.add(t.anyMold());
+            if (AutoBind.takesAll(t.machine)) set.add(t.all());
+        }
         // Unbinding a machine nothing is queued for would otherwise make it vanish before it can be bound again.
         if (Selection.get() != null) set.add(Selection.get());
         return new ArrayList<>(set);
@@ -146,10 +149,13 @@ public class GuiBindings extends UiScreen {
         machines = new ArrayList<>();
         List<Target> all = allTargets();
         TreeSet<String> shownMachines = new TreeSet<>();
-        for (Target t : all) if (passes(t)) shownMachines.add(t.machine + "|" + t.circuit);
+        for (Target t : all) if (passes(t)) {
+            shownMachines.add(t.machine + "|" + t.circuit);
+            shownMachines.add(t.machine + "|" + Target.ALL);
+        }
         for (Target t : all) {
-            // Keep the "any mold" row beside its molds, and the selected row in place after binding it.
-            boolean any = t.mold.isEmpty() && hasMolds(all, t) && shownMachines.contains(t.machine + "|" + t.circuit);
+            // Keep the "all circuits" and "any mold" rows beside the rest, and the selected row in place after binding it.
+            boolean any = (t.isAll() || t.mold.isEmpty() && hasMolds(all, t)) && shownMachines.contains(t.machine + "|" + t.circuit);
             if (!passes(t) && !any && !t.equals(Selection.get())) continue;
             if (machineSearch.matches(t.longName() + " " + t.setup() + " " + String.join(" ", Molds.fullNames(t.mold))))
                 machines.add(t);
@@ -311,7 +317,7 @@ public class GuiBindings extends UiScreen {
             Ui.text(Ui.fit(t.machine, right - tx - (bound > 1 ? 24 : 12)), tx, y + 3, Ui.TEXT);
             boolean any = t.mold.isEmpty() && hasMolds(all, t);
             String setup = any ? "any mold" + (t.circuit == 0 ? "" : ", circuit " + t.circuit)
-                : t.mold.isEmpty() ? "circuit " + t.circuit : t.setup();
+                : t.setupText();
             int sx = tx;
             AEItemKey mold = Molds.icon(t.mold);
             if (mold != null) {
@@ -332,6 +338,7 @@ public class GuiBindings extends UiScreen {
     private void machineTip(Target t, int mx, int my) {
         List<String> l = new ArrayList<>();
         l.add(label(t));
+        if (t.isAll()) l.add(gray("Its patterns set the circuit, so one machine does every recipe"));
         for (String s : Molds.fullNames(t.mold)) l.add(gray("Needs " + s + " in the machine"));
         List<ProviderRef> refs = ModData.getBindings(t);
         if (!refs.isEmpty()) {
@@ -342,7 +349,10 @@ public class GuiBindings extends UiScreen {
                         .describe()));
             if (refs.size() > 8) l.add(gray("  and " + (refs.size() - 8) + " more"));
         } else if (!ModData.routes(t)
-            .isEmpty()) l.add(gray("Uses the providers bound to " + t.machine + " with any mold"));
+            .isEmpty()) l.add(
+                gray(
+                    "Uses the providers bound to " + t.machine
+                        + (ModData.needsSetupItems(t) ? " with all circuits" : " with any mold")));
         else l.add(ChatFormatting.YELLOW + "Not bound to a provider yet");
         tip(mx, my, l);
     }
@@ -355,6 +365,7 @@ public class GuiBindings extends UiScreen {
         }
         provList.advance();
         int over = provList.at(mx, my), w = provList.rowW();
+        List<ProviderRef> routes = t == null ? List.of() : ModData.routes(t);
         Ui.clip(rightX, listY, rightW, listH);
         for (int k = provList.first(); k < provList.end(); k++) {
             Prov i = shown.get(k);
@@ -368,6 +379,7 @@ public class GuiBindings extends UiScreen {
             // checkbox
             Ui.box(rightX + 6, y + 5, 13, 13, bound ? Ui.GREEN : Ui.INSET, bound ? Ui.GREEN : 0xFF566375);
             if (bound) Ui.check(rightX + 9, y + 8, 0xFF10221A);
+            else if (uses(routes, i.ref)) Ui.check(rightX + 9, y + 8, Ui.MUTED); // through "all circuits" or "any mold"
             if (i.icon != null) Ui.key(i.icon, rightX + 24, y + 3);
             else Ui.round(rightX + 24, y + 3, 16, 16, Ui.CONTROL);
 
@@ -390,6 +402,11 @@ public class GuiBindings extends UiScreen {
         if (over >= 0) interfaceTip(shown.get(over), t, mx, my);
     }
 
+    private static boolean uses(List<ProviderRef> routes, ProviderRef ref) {
+        for (ProviderRef r : routes) if (ProviderRef.same(r, ref)) return true;
+        return false;
+    }
+
     private void interfaceTip(Prov i, Target t, int mx, int my) {
         List<String> l = new ArrayList<>();
         l.add(i.ref.name.isEmpty() ? "Unnamed provider" : i.ref.name);
@@ -400,7 +417,11 @@ public class GuiBindings extends UiScreen {
                 "Bound to " + i.uses.get(k)
                     .longName()));
         if (i.uses.size() > 8) l.add(gray("and " + (i.uses.size() - 8) + " more"));
-        if (t != null) l.add(
+        Target meant = t == null ? null : AutoBind.meant(t, i.ref);
+        if (t != null && !ModData.isBoundTo(t, i.ref) && !meant.equals(t)) l.add(
+            ChatFormatting.AQUA + (ModData.isBoundTo(meant, i.ref) ? "Already takes all circuits; click to show that row"
+                : "Click to bind it to " + label(meant)));
+        else if (t != null) l.add(
             ChatFormatting.AQUA
                 + (ModData.isBoundTo(t, i.ref) ? "Click to unbind it from " : "Click to bind it to ")
                 + label(t));
@@ -443,7 +464,12 @@ public class GuiBindings extends UiScreen {
         Target t = Selection.get();
         if (k < 0 || t == null) return;
         ProviderRef ref = shown.get(k).ref;
-        if (ModData.isBoundTo(t, ref)) ModData.unbind(t, ref);
+        Target meant = AutoBind.meant(t, ref);
+        if (!ModData.isBoundTo(t, ref) && !meant.equals(t)) {
+            // "Assembler -- all": the name says which row this belongs to.
+            Selection.set(meant);
+            ModData.bind(meant, ref);
+        } else if (ModData.isBoundTo(t, ref)) ModData.unbind(t, ref);
         else ModData.bind(t, ref);
         rebuildMachines();
         rebuildInterfaces(false);

@@ -20,7 +20,8 @@ import dev.emi.emi.api.stack.EmiStack;
 /**
  * Guesses machine + circuit bindings from provider names, e.g. "LCR [3]" -> Large Chemical Reactor, circuit 3, and
  * "Mixing [2]" -> Mixer, circuit 2. A name without a circuit means circuit 0. Words in brackets can name a mold or
- * extruder shape: "Extruder (Gear)" -> Extruder with the Gear shape. Guesses are only suggestions: the player confirms
+ * extruder shape: "Extruder (Gear)" -> Extruder with the Gear shape. "All" instead of a circuit, as in "Assembler --
+ * all", means a machine that gets its circuit from the patterns, see {@link SetupItems}. Guesses are only suggestions: the player confirms
  * or denies each one in {@link GuiAutoBind}.
  */
 public final class AutoBind {
@@ -58,7 +59,12 @@ public final class AutoBind {
         public String name;
         /** The words before the brackets and in them ("Extruder", "Gear"), or null if there are none. */
         public String label, inBrackets;
+        /** 0 if the name has none, {@link Target#ALL} if it says all circuits. */
         public int circuit;
+
+        public boolean all() {
+            return circuit == Target.ALL;
+        }
     }
 
     public static final class Result {
@@ -70,12 +76,20 @@ public final class AutoBind {
     /** Lowest score still offered. Exact name = 100, initials = 90, word matches up to 90. */
     private static final int THRESHOLD = 50;
     private static final int MAX_OPTIONS = 4;
+    /** GregTech's circuits go up to this on 1.20.1. */
+    private static final int MAX_CIRCUIT = 32;
 
     /** "LCR [3]", "LCR (3)", "LCR {3}", "LCR #3", "LCR [c3]" */
     private static final Pattern BRACKETED = Pattern
         .compile("^(.*?)\\s*(?:[\\[({]\\s*(?:c(?:ircuit)?\\s*)?(\\d{1,2})\\s*[\\])}]|#\\s*(\\d{1,2}))\\s*$");
     /** "LCR c3", "LCR circuit 3", "LCR 3" */
     private static final Pattern SUFFIXED = Pattern.compile("^(.*?)\\s+(c(?:ircuit)?\\s*)?(\\d{1,2})\\s*$");
+
+    /** "Assembler -- all", "Assembler [any]", "Assembler: all circuits", "Assembler *" */
+    private static final Pattern ALL = Pattern.compile(
+        "^(.*?[\\p{L}\\p{N})\\]}])(?:\\s*[^\\p{L}\\p{N}\\s)\\]}*]+\\s*|\\s+)"
+            + "(?:(?:c|circuits?)\\s*)?(?:all|any|every|\\*)(?:\\s*(?:c|circuits?))?\\s*[\\])}]?\\s*$",
+        Pattern.CASE_INSENSITIVE);
 
     /** "Extruder (Gear)", "Extruder [Small Gear]" */
     private static final Pattern WORDS_IN_BRACKETS = Pattern
@@ -88,15 +102,19 @@ public final class AutoBind {
     public static Parsed parse(String name) {
         Parsed p = new Parsed();
         p.name = Keys.plain(name);
-        Matcher m = BRACKETED.matcher(p.name);
-        if (m.matches()) {
+        Matcher m = ALL.matcher(p.name);
+        if (m.matches() && SetupItems.available()) {
+            p.name = m.group(1)
+                .trim();
+            p.circuit = Target.ALL;
+        } else if ((m = BRACKETED.matcher(p.name)).matches()) {
             p.name = m.group(1)
                 .trim();
             p.circuit = clampCircuit(m.group(2) != null ? m.group(2) : m.group(3));
         } else {
             m = SUFFIXED.matcher(p.name);
-            // A bare trailing number is the circuit too ("EBF 2"), but only if it can be one (0-24).
-            if (m.matches() && (m.group(2) != null || Integer.parseInt(m.group(3)) <= 24)) {
+            // A bare trailing number is the circuit too ("EBF 2"), but only if it can be one (0-32).
+            if (m.matches() && (m.group(2) != null || Integer.parseInt(m.group(3)) <= MAX_CIRCUIT)) {
                 p.name = m.group(1)
                     .trim();
                 p.circuit = clampCircuit(m.group(3));
@@ -114,7 +132,7 @@ public final class AutoBind {
 
     private static int clampCircuit(String s) {
         int c = Integer.parseInt(s);
-        return c >= 0 && c <= 24 ? c : 0;
+        return c >= 0 && c <= MAX_CIRCUIT ? c : 0;
     }
 
     // ---------------------------------------------------------------- matching
@@ -270,7 +288,8 @@ public final class AutoBind {
         Parsed p = parse(providerName);
         Map<Target, Integer> scores = new LinkedHashMap<>();
         for (String m : machines) {
-            if (p.label != null) {
+            if (p.all() && !takesAll(m)) continue;
+            if (p.label != null && !p.all()) {
                 int s = score(p.label, m);
                 String mold = s >= THRESHOLD ? Molds.byName(m, p.inBrackets) : "";
                 // Both halves of the name fit, so this beats a machine that only fits the whole.
@@ -282,6 +301,7 @@ public final class AutoBind {
         if (scores.isEmpty() && p.label != null) {
             // The brackets hold something else, like the tier in "LCR (EV)".
             for (String m : machines) {
+                if (p.all() && !takesAll(m)) continue;
                 int s = score(p.label, m);
                 if (s >= THRESHOLD) scores.put(new Target(m, p.circuit, ""), s);
             }
@@ -290,6 +310,10 @@ public final class AutoBind {
         out.sort(
             Comparator.comparingInt((Target t) -> -scores.get(t))
                 .thenComparingInt(t -> t.machine.length()));
+        // Nothing said about circuits could also mean all of them.
+        if (!out.isEmpty() && p.circuit == 0 && p.label == null && !p.name.matches(".*\\d") && takesAll(out.get(0).machine))
+            out.add(1, out.get(0)
+                .all());
         return out;
     }
 
@@ -298,6 +322,11 @@ public final class AutoBind {
      */
     public static int fits(String providerName, Target t) {
         Parsed p = parse(providerName);
+        if (p.all() || t.isAll()) {
+            boolean machine = score(p.name, t.machine) >= THRESHOLD
+                || p.label != null && score(p.label, t.machine) >= THRESHOLD;
+            return !machine || !p.all() && p.circuit > 0 ? 0 : p.all() && t.isAll() ? 2 : 1;
+        }
         if (p.circuit != t.circuit) return 0;
         boolean whole = score(p.name, t.machine) >= THRESHOLD;
         if (p.label == null) return !whole ? 0 : t.mold.isEmpty() ? 2 : 1;
@@ -305,6 +334,23 @@ public final class AutoBind {
         String mold = Molds.byName(t.machine, p.inBrackets);
         if (mold.isEmpty()) return t.mold.isEmpty() ? 2 : 1;
         return mold.equals(t.mold) ? 2 : 0;
+    }
+
+    /** Whether this machine can be bound with all circuits: not for AE2's crafting patterns, which carry no circuit. */
+    public static boolean takesAll(String machine) {
+        if (!SetupItems.available()) return false;
+        EmiRecipeCategory c = category(machine);
+        return c == null || !c.getId()
+            .getNamespace()
+            .equals("minecraft");
+    }
+
+    /**
+     * What clicking this provider binds when a machine is selected: the machine itself, but with all circuits if the
+     * provider's name says so.
+     */
+    public static Target meant(Target t, ProviderRef ref) {
+        return !t.isAll() && parse(ref.name).all() && takesAll(t.machine) && fits(ref.name, t) > 0 ? t.all() : t;
     }
 
     public static Result suggest(List<ProviderAccess.Entry> entries) {

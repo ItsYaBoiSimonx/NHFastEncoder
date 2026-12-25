@@ -240,7 +240,7 @@ public class GuiQueueEditor extends UiScreen {
         Ui.machine(r.machine, x + 3, y + 3);
         Ui.text(Ui.fit(r.machine.isEmpty() ? "(none)" : r.machine, w - 34), x + 22, y + 3, Ui.TEXT);
         Ui.text(
-            Ui.fit(r.mold.isEmpty() ? "circuit " + r.circuit : t.setup(), w - 34),
+            Ui.fit(t.setupText(), w - 34),
             x + 22,
             y + 12,
             r.mold.isEmpty() && r.circuit == 0 ? Ui.FAINT : 0xFF9CC7F5);
@@ -254,8 +254,14 @@ public class GuiQueueEditor extends UiScreen {
         for (String s : Molds.fullNames(r.mold)) l.add(gray(s));
         l.add(
             gray(
-                "These pick the provider and stay in the machine."
+                (ModData.needsSetupItems(t) ? "The pattern sets these on the machine."
+                    : "These pick the provider and stay in the machine.")
                     + (r.recipeName.equals(r.machine) ? "" : " EMI calls it " + r.recipeName + ".")));
+        if (ModData.needsSetupItems(t)) {
+            int n = SetupItems.of(r)
+                .size();
+            if (n > 1) l.add(ChatFormatting.YELLOW + "Needs " + n + " virtual slots; a Programmable Cover has one");
+        }
         if (refs.isEmpty()) l.add(ChatFormatting.YELLOW + "Not bound to a provider yet");
         else {
             l.add(ChatFormatting.GREEN + (refs.size() == 1 ? "Uploads to:" : "Uploads to one of:"));

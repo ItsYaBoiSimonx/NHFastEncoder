@@ -35,7 +35,7 @@ public class QueuedRecipe {
     public final List<Boolean> outputEnabled = new ArrayList<>();
     public int multiplier = 1;
     public String machine = "";
-    /** Programmed circuit the recipe needs (0 when it has none). Picks the provider; never put in the pattern. */
+    /** Programmed circuit the recipe needs (0 when it has none). Picks the provider; only put in the pattern as {@link SetupItems}. */
     public int circuit;
     /** Mold, extruder shape etc. the recipe needs but doesn't use up; see {@link Molds}. Picks the provider too. */
     public String mold = "";

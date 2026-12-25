@@ -236,13 +236,15 @@ public class ClientEvents {
     private static void makeWay() {
         if (Minecraft.getInstance().mouseHandler.isLeftPressed()) return;
         AbstractContainerScreen<?> gui = (AbstractContainerScreen<?>) owner;
-        if (roomy && panels.get(0)
-            .getWidth() == TerminalPanel.W) {
-            boolean fine = true;
+        boolean fine = true;
+        if (roomy) {
             List<int[]> taken = obstacles(gui);
             for (TerminalPanel p : panels) fine &= free(taken, p.getX(), p.getY(), p.getWidth(), p.getHeight());
-            if (fine) return;
-        } else if (scanTimer % 10 != 0) return; // now and then, see if there is more room
+        }
+        boolean wide = roomy && panels.get(0)
+            .getWidth() == TerminalPanel.W;
+        // If the panels are squeezed, see now and then whether there is more room.
+        if (fine && (wide || scanTimer % 10 != 0)) return;
         layout(gui);
     }
 
@@ -267,7 +269,8 @@ public class ClientEvents {
             Target m = Selection.orDefault();
             boolean narrow = bind.getWidth() < 100;
             String name = selected == null || narrow ? "" : selected.name.isEmpty() ? " provider" : " " + selected.name;
-            boolean bound = m != null && selected != null && ModData.isBoundTo(m, selected);
+            boolean bound = m != null && selected != null
+                && (ModData.isBoundTo(m, selected) || ModData.isBoundTo(AutoBind.meant(m, selected), selected));
             bind.text(
                 selected == null && !narrow ? "Click a provider" : bound ? "Unbind" + name : narrow ? "Bind" : "Bind to" + name);
             bind.active = m != null && selected != null;
@@ -367,6 +370,13 @@ public class ClientEvents {
         }
         // A machine can have several providers: binding adds this one, and binding a bound one again removes it.
         boolean bound = ModData.isBoundTo(m, ref);
+        Target meant = bound ? m : AutoBind.meant(m, ref);
+        if (!meant.equals(m)) {
+            // "Assembler -- all" takes every circuit, whichever one is selected.
+            m = meant;
+            Selection.set(m);
+            bound = ModData.isBoundTo(m, ref);
+        }
         if (bound) ModData.unbind(m, ref);
         else ModData.bind(m, ref);
         int n = ModData.getBindings(m)

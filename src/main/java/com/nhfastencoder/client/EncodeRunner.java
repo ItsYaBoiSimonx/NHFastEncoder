@@ -5,9 +5,11 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.crafting.PatternDetailsHelper;
@@ -42,9 +44,12 @@ public final class EncodeRunner {
         final QueuedRecipe recipe;
         /** What the pattern should contain; inputs are null for crafting recipes, where AE2 works them out. */
         final List<GenericStack> inputs, outputs;
+        final boolean carriesSetup;
         final int sentTick;
 
-        InFlight(QueuedRecipe recipe, List<GenericStack> inputs, List<GenericStack> outputs, int sentTick) {
+        InFlight(QueuedRecipe recipe, List<GenericStack> inputs, List<GenericStack> outputs, boolean carriesSetup,
+            int sentTick) {
+            this.carriesSetup = carriesSetup;
             this.recipe = recipe;
             this.inputs = inputs;
             this.outputs = outputs;
@@ -71,6 +76,10 @@ public final class EncodeRunner {
     /** An encoded pattern was in the terminal at the start and is being moved to the inventory first. */
     private static boolean clearing;
     private static Map<AEKey, Integer> priorities = Map.of();
+    /** The circuit items put in patterns so far, with their names. */
+    private static final Map<AEKey, String> setupItems = new LinkedHashMap<>();
+    /** Machines without a provider that the player has been told about. */
+    private static Set<String> warnedUnbound = Set.of();
     public static String status = "";
 
     private EncodeRunner() {}
@@ -94,6 +103,22 @@ public final class EncodeRunner {
             Chat.warn("This terminal isn't supported.");
             return;
         }
+        KnownPatterns.update(t.repo());
+        if (SetupItems.available()) {
+            Set<String> unbound = new TreeSet<>();
+            for (QueuedRecipe r : ModData.queue) if (!r.crafting() && !alreadyMade(r) && ModData.routes(r.target())
+                .isEmpty()) unbound.add(r.machine);
+            if (!warnedUnbound.containsAll(unbound)) {
+                warnedUnbound = unbound;
+                status = "Bind " + String.join(", ", unbound) + " first, or click again to encode anyway.";
+                Chat.warn(
+                    "Not bound to a provider yet: " + String.join(", ", unbound)
+                        + ". A provider for all circuits needs the circuit in the pattern, so bind them before encoding"
+                        + " (Pattern Access Terminal, Auto-bind). Click Encode again to go ahead without circuits.");
+                return;
+            }
+        }
+        setupItems.clear();
         work.clear();
         work.addAll(ModData.queue);
         inFlight.clear();
@@ -111,7 +136,6 @@ public final class EncodeRunner {
             }
         }
         seen = patterns(mc.player.getInventory());
-        KnownPatterns.update(t.repo());
         priorities = priorities(t.repo());
         status = "Encoding...";
     }
@@ -137,11 +161,28 @@ public final class EncodeRunner {
             + (alreadyMade > 0 ? ", " + alreadyMade + " already craftable (removed from the queue)" : "")
             + ".";
         inFlight.clear();
+        warnedUnbound = Set.of();
+        warnMissingSetupItems();
         status = summary;
         String hint = encoded > 0 ? " Open a Pattern Access Terminal and click Upload to send them to their machines."
             : "";
         if (reason == null) Chat.info(summary + hint);
         else Chat.warn("Stopped: " + reason + " " + summary + hint);
+    }
+
+    /** Patterns with a circuit in them only run if the network has that circuit's item. */
+    private static void warnMissingSetupItems() {
+        Minecraft mc = Minecraft.getInstance();
+        EncodeTerminal t = setupItems.isEmpty() || mc.player == null ? null : EncodeTerminal.of(mc.player.containerMenu);
+        IClientRepo repo = t == null ? null : t.repo();
+        if (repo == null || repo.getAllEntries()
+            .isEmpty()) return;
+        Map<AEKey, String> missing = new LinkedHashMap<>(setupItems);
+        for (GridInventoryEntry e : repo.getAllEntries()) if (e.getStoredAmount() > 0 || e.isCraftable()) missing
+            .remove(e.getWhat());
+        if (!missing.isEmpty()) Chat.warn(
+            "Your network doesn't have these Virtual Item Providers yet: " + String.join(", ", missing.values())
+                + ". Put them in a Virtual Item Supply Machine, or the crafts that need them can't start.");
     }
 
     public static void tick() {
@@ -255,6 +296,7 @@ public final class EncodeRunner {
         Arrays.fill(in, ItemStack.EMPTY);
         Arrays.fill(out, ItemStack.EMPTY);
         List<GenericStack> inputs = null, outputs = new ArrayList<>();
+        boolean carriesSetup = !r.crafting() && ModData.needsSetupItems(r.target());
         if (r.crafting()) {
             ItemStack[] grid = grid(r);
             if (grid == null) return "EMI doesn't know this recipe any more.";
@@ -272,6 +314,13 @@ public final class EncodeRunner {
                 merge(outputs, s.what(), Keys.times(s.amount(), r.multiplier));
             }
             if (inputs.isEmpty()) return "it has no ingredients a pattern can hold.";
+            if (carriesSetup) {
+                // First, like the pack does it: the machine gets its circuit before the ingredients.
+                Map<AEItemKey, String> setup = SetupItems.of(r);
+                int at = 0;
+                for (AEItemKey k : setup.keySet()) inputs.add(at++, new GenericStack(k, 1));
+                setupItems.putAll(setup);
+            }
             if (inputs.size() > in.length) return inputs.size() + " ingredients, a pattern holds " + in.length + ".";
             if (outputs.size() > out.length) return outputs.size() + " outputs, a pattern holds " + out.length + ".";
             for (int i = 0; i < inputs.size(); i++) in[i] = GenericStack.wrapInItemStack(inputs.get(i));
@@ -281,7 +330,7 @@ public final class EncodeRunner {
         if (out != null) fill(t.outputs(), out, sentOut);
         t.encode();
         for (Slot s : t.encoded()) takeOut(mc, t, s);
-        inFlight.add(new InFlight(r, inputs, outputs, ticks));
+        inFlight.add(new InFlight(r, inputs, outputs, carriesSetup, ticks));
         return null;
     }
 
@@ -441,7 +490,9 @@ public final class EncodeRunner {
                 pattern.copyWithCount(1),
                 f.recipe.target(),
                 Chat.label(f.recipe),
-                f.recipe.mainKey()));
+                f.recipe.mainKey(),
+                f.recipe,
+                f.carriesSetup));
         encoded++;
     }
 

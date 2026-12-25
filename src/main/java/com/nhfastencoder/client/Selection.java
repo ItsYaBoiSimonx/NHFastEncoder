@@ -22,7 +22,8 @@ public final class Selection {
         List<Target> known = ModData.knownTargets();
         if (current != null) {
             for (Target t : known) if (t.equals(current) || t.anyMold()
-                .equals(current)) return current;
+                .equals(current) || t.all()
+                    .equals(current)) return current;
         }
         current = null;
         for (Target t : known) {

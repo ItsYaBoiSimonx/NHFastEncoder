@@ -39,8 +39,15 @@ public final class ModData {
         public final String label;
         /** {@link Keys#id} of the recipe's main output, to spot recipes already encoded. */
         public final String outputKey;
+        /** The recipe it was made from, to encode it again if its machine's binding changes; may be null. */
+        public final QueuedRecipe recipe;
+        /** Whether the pattern itself sets the machine's circuit, see {@link SetupItems}. */
+        public final boolean carriesSetup;
 
-        public PendingPattern(ItemStack pattern, Target target, String label, String outputKey) {
+        public PendingPattern(ItemStack pattern, Target target, String label, String outputKey, QueuedRecipe recipe,
+            boolean carriesSetup) {
+            this.recipe = recipe;
+            this.carriesSetup = carriesSetup;
             this.pattern = pattern;
             this.target = target;
             this.label = label;
@@ -127,11 +134,23 @@ public final class ModData {
 
     /**
      * The providers a pattern for this target goes to: the ones bound to exactly it, or else the ones bound to the
-     * machine and circuit with any mold.
+     * machine and circuit with any mold, or else the ones bound to the machine with all circuits.
      */
     public static List<ProviderRef> routes(Target target) {
-        List<ProviderRef> l = getBindings(target);
+        List<ProviderRef> l = routes(target, false);
+        return l.isEmpty() ? routes(target, true) : l;
+    }
+
+    /** Like {@link #routes(Target)}, only for patterns that do or don't set the machine's circuit themselves. */
+    public static List<ProviderRef> routes(Target target, boolean carriesSetup) {
+        if (carriesSetup) return getBindings(target.all());
+        List<ProviderRef> l = target.isAll() ? Collections.emptyList() : getBindings(target);
         return l.isEmpty() && !target.mold.isEmpty() ? getBindings(target.anyMold()) : l;
+    }
+
+    /** Whether patterns for this target have to set the machine's circuit, because its providers take every one. */
+    public static boolean needsSetupItems(Target target) {
+        return SetupItems.available() && routes(target, false).isEmpty() && !routes(target, true).isEmpty();
     }
 
     /** What this provider is bound to, by machine name. */
@@ -268,6 +287,8 @@ public final class ModData {
             write(t, p.target);
             t.putString("label", p.label);
             t.putString("outputKey", p.outputKey);
+            t.putBoolean("carriesSetup", p.carriesSetup);
+            if (p.recipe != null) t.put("recipe", p.recipe.write());
             pend.add(t);
         }
         root.put("pending", pend);
@@ -313,8 +334,15 @@ public final class ModData {
             for (Tag t : root.getList("pending", Tag.TAG_COMPOUND)) {
                 CompoundTag c = (CompoundTag) t;
                 ItemStack s = ItemStack.of(c.getCompound("pattern"));
-                if (!s.isEmpty()) pending
-                    .add(new PendingPattern(s, readTarget(c), c.getString("label"), c.getString("outputKey")));
+                if (s.isEmpty()) continue;
+                pending.add(
+                    new PendingPattern(
+                        s,
+                        readTarget(c),
+                        c.getString("label"),
+                        c.getString("outputKey"),
+                        c.contains("recipe") ? QueuedRecipe.read(c.getCompound("recipe")) : null,
+                        c.getBoolean("carriesSetup")));
             }
             CompoundTag den = root.getCompound("denied");
             for (String w : den.getAllKeys()) {

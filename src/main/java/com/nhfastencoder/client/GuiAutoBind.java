@@ -3,7 +3,6 @@ package com.nhfastencoder.client;
 import java.util.ArrayList;
 import java.util.List;
 
-import appeng.api.stacks.AEItemKey;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.screens.Screen;
 
@@ -87,7 +86,7 @@ public class GuiAutoBind extends UiScreen {
         if (rows().isEmpty()) {
             Ui.textCenter("Nothing to suggest.", list.x + list.w / 2, list.y + 20, Ui.TEXT);
             Ui.textCenter(
-                Ui.fit("Name providers like \"LCR [3]\", \"Mixing [2]\" or \"Extruder (Gear)\".", list.w - 10),
+                Ui.fit("Name providers like \"LCR [3]\", \"Mixing all\" or \"Extruder (Gear)\".", list.w - 10),
                 list.x + list.w / 2,
                 list.y + 34,
                 Ui.MUTED);
@@ -118,7 +117,7 @@ public class GuiAutoBind extends UiScreen {
                 my,
                 s.providerName,
                 gray(s.ref.place()),
-                gray("Read as \"" + p.name + "\", circuit " + p.circuit));
+                gray("Read as \"" + p.name + "\", " + (p.all() ? "all circuits" : "circuit " + p.circuit)));
         }
         Ui.arrow(targetX() - 12, y + 9, Ui.FAINT);
 
@@ -133,12 +132,12 @@ public class GuiAutoBind extends UiScreen {
         String note = note(s);
         if (note != null) Ui.textRight(note, x + tw - 4, y + 12, Ui.MUTED);
         int sx = x + 23;
-        AEItemKey mold = Molds.icon(t.mold);
-        String setup = mold == null ? "circuit " + t.circuit : t.setup();
+        String setup = t.setupText();
         Ui.text(Ui.fit(setup, tw - 30 - (note == null ? 0 : Ui.width(note))), sx, y + 12, 0xFF9CC7F5);
         if (over) {
             List<String> lines = new ArrayList<>();
             lines.add(t.longName());
+            if (t.isAll()) lines.add(gray("The patterns set the circuit"));
             for (String n : Molds.fullNames(t.mold)) lines.add(gray("Needs " + n + " in the machine"));
             if (note != null) lines.add(gray("Patterns are shared with " + note.substring(2) + " for this machine"));
             if (many) {
