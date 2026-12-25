@@ -1,0 +1,34 @@
+modLoader = "javafml"
+loaderVersion = "[47,)"
+license = "MIT"
+issueTrackerURL = "https://github.com/ItsYaBoiSimonx/NHFastEncoder/issues"
+
+[[mods]]
+modId = "nhfastencoder"
+version = "${version}"
+displayName = "NHFastEncoder"
+displayURL = "https://github.com/ItsYaBoiSimonx/NHFastEncoder"
+authors = "ItsYaBoiSimonx"
+description = "Encodes AE2 patterns in batches from EMI favourites and uploads them to the pattern providers of their machines."
+displayTest = "IGNORE_ALL_VERSION"
+
+[[dependencies.nhfastencoder]]
+modId = "minecraft"
+mandatory = true
+versionRange = "[1.20.1]"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.nhfastencoder]]
+modId = "ae2"
+mandatory = true
+versionRange = "[15,)"
+ordering = "AFTER"
+side = "CLIENT"
+
+[[dependencies.nhfastencoder]]
+modId = "emi"
+mandatory = true
+versionRange = "[1.1,)"
+ordering = "AFTER"
+side = "CLIENT"

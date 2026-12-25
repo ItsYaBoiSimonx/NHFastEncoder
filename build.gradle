@@ -1,0 +1,37 @@
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev.legacyforge' version '2.0.151'
+}
+
+version = "${minecraft_version}-${mod_version}"
+group = 'com.nhfastencoder'
+base { archivesName = 'nhfastencoder' }
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+legacyForge {
+    version = "${minecraft_version}-${forge_version}"
+    mods {
+        nhfastencoder { sourceSet sourceSets.main }
+    }
+}
+
+repositories {
+    // The pack's own AE2, GregTech and EMI jars; see README.
+    flatDir { dirs 'libs' }
+}
+
+dependencies {
+    modCompileOnly 'pack:ae2:15.5.0'
+    modCompileOnly 'pack:gtceu:1.8.0'
+    modCompileOnly 'pack:emi:1.1.24'
+    modCompileOnly 'pack:ldlib:1.0.50'
+}
+
+processResources {
+    def props = [version: mod_version]
+    inputs.properties props
+    filesMatching('META-INF/mods.toml') { expand props }
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
