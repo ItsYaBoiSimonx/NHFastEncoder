@@ -13,6 +13,7 @@ import com.github.vfyjxf.nee.processor.RecipeProcessor;
 import appeng.util.Platform;
 import codechicken.nei.PositionedStack;
 import codechicken.nei.recipe.GuiRecipeTab;
+import codechicken.nei.recipe.ICraftingHandler;
 import codechicken.nei.recipe.IRecipeHandler;
 import codechicken.nei.recipe.StackInfo;
 import codechicken.nei.recipe.TemplateRecipeHandler;
@@ -128,6 +129,66 @@ public final class RecipeCapture {
             fixDamage(s);
             r.addOutput(s, Math.max(1, StackInfo.getAmount(s)), ps.getChance());
         }
+    }
+
+    /**
+     * The setups of a machine in which NEI has a recipe for this pattern: same main output, and every input is one of
+     * the recipe's ingredients. With {@code strict}, the recipe mustn't need anything the pattern lacks either.
+     */
+    public static List<Target> targets(ICraftingHandler type, String machine, KnownPatterns.Decoded pattern,
+        boolean strict) {
+        List<Target> out = new ArrayList<>();
+        try {
+            ICraftingHandler h = type
+                .getRecipeHandler("item", StackInfo.normalizeRecipeQueryStack(pattern.outputs.get(0).stack.copy()));
+            if (h == null) return out;
+            String ident = h instanceof TemplateRecipeHandler ? h.getOverlayIdentifier() : null;
+            if (pattern.crafting != ("crafting".equals(ident) || "crafting2x2".equals(ident))) return out;
+            for (int i = 0; i < Math.min(h.numRecipes(), 500); i++) {
+                List<PositionedStack> shown = ingredients(h, i);
+                if (!sameRecipe(shown, pattern, strict)) continue;
+                Target t = new Target(machine, findCircuit(shown), pattern.crafting ? "" : Molds.find(shown));
+                if (!out.contains(t)) out.add(t);
+            }
+        } catch (Throwable ignored) {
+            // A handler that can't be asked from here just isn't checked.
+        }
+        return out;
+    }
+
+    private static boolean sameRecipe(List<PositionedStack> shown, KnownPatterns.Decoded pattern, boolean strict) {
+        for (KnownPatterns.Part in : pattern.inputs) {
+            boolean found = false;
+            for (PositionedStack ps : shown) if (takes(ps, in.key)) {
+                found = true;
+                break;
+            }
+            if (!found) return false;
+        }
+        if (!strict) return true;
+        for (PositionedStack ps : shown) {
+            if (ps == null || ps.item == null || isCircuit(ps.item) || StackInfo.getAmount(ps.item) <= 0) continue;
+            boolean found = false;
+            for (KnownPatterns.Part in : pattern.inputs) if (takes(ps, in.key)) {
+                found = true;
+                break;
+            }
+            if (!found) return false;
+        }
+        return true;
+    }
+
+    /** Whether this ingredient can be the item or fluid with this key. */
+    private static boolean takes(PositionedStack ps, String key) {
+        if (ps == null || ps.items == null) return false;
+        for (ItemStack s : ps.items) {
+            String k = KnownPatterns.key(s);
+            if (k.equals(key)) return true;
+            if (s != null && s.getItemDamage() == OreDictionary.WILDCARD_VALUE
+                && k.startsWith("i:")
+                && key.startsWith(k.substring(0, k.lastIndexOf('@') + 1))) return true;
+        }
+        return false;
     }
 
     /** Picks which variant of an ingredient to use, the same way Not Enough Energistics does. */

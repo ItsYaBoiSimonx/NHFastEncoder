@@ -1,5 +1,6 @@
 package com.nhfastencoder.client;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -9,6 +10,7 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.EnumChatFormatting;
 import net.minecraftforge.fluids.FluidStack;
 
 import com.github.vfyjxf.nee.utils.ItemUtils;
@@ -19,6 +21,7 @@ import appeng.api.storage.data.IAEFluidStack;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
 import appeng.client.gui.implementations.GuiInterfaceTerminal;
+import codechicken.nei.item.ItemFluidDisplay;
 
 /**
  * What the player's AE system can already craft, per world: every output of every pattern seen in the Interface
@@ -31,8 +34,45 @@ public final class KnownPatterns {
 
     /** world key -> (output key -> name of a pattern that makes it) */
     private static final Map<String, Map<String, String>> byWorld = new HashMap<>();
-    /** pattern NBT -> {key, pattern name} per output; decoding a pattern is too slow to redo every scan. */
-    private static final Map<NBTTagCompound, String[][]> decoded = new HashMap<>();
+    /** pattern NBT -> what's in it; decoding a pattern is too slow to redo every scan. */
+    private static final Map<NBTTagCompound, Decoded> decoded = new HashMap<>();
+
+    /** An input or output of a pattern. */
+    public static final class Part {
+
+        public final String key;
+        /** The item, or an item showing the fluid. */
+        public final ItemStack stack;
+        public final long amount;
+
+        Part(String key, ItemStack stack, long amount) {
+            this.key = key;
+            this.stack = stack;
+            this.amount = amount;
+        }
+
+        public String name() {
+            try {
+                FluidStack fs = ItemUtils.getFluidFromDisplayStack(stack);
+                return EnumChatFormatting
+                    .getTextWithoutFormattingCodes(fs != null ? fs.getLocalizedName() : stack.getDisplayName());
+            } catch (Throwable t) {
+                return key;
+            }
+        }
+
+        /** The key, telling apart items that only differ in NBT. */
+        public String exactKey() {
+            return key.startsWith("i:") && stack.hasTagCompound() ? key + "#" + stack.getTagCompound() : key;
+        }
+    }
+
+    /** A pattern read back. Equal parts are added together; the first output is the main one. */
+    public static final class Decoded {
+
+        public boolean crafting, substitute;
+        public final List<Part> inputs = new ArrayList<>(), outputs = new ArrayList<>();
+    }
 
     private KnownPatterns() {}
 
@@ -61,17 +101,17 @@ public final class KnownPatterns {
         return "";
     }
 
-    private static String name(IAEStack<?> a) {
-        try {
-            if (a instanceof IAEFluidStack f) return f.getFluidStack()
-                .getLocalizedName();
-            if (a instanceof IAEItemStack i) return i.getItemStack()
-                .getDisplayName();
-        } catch (Throwable ignored) {}
-        return "?";
+    // ---------------------------------------------------------------- queries
+
+    /** Whether a pattern in the system makes this. */
+    public static boolean makes(String key) {
+        return world().containsKey(key);
     }
 
-    // ---------------------------------------------------------------- queries
+    /** False until the Interface Terminal has shown at least one pattern in this world. */
+    public static boolean seenAny() {
+        return !world().isEmpty();
+    }
 
     /**
      * Why this recipe needn't be encoded: its main output is already made by a pattern in the system, or by one encoded
@@ -107,14 +147,21 @@ public final class KnownPatterns {
     public static boolean scan(GuiInterfaceTerminal gui) {
         List<InterfaceTerminalAccess.Entry> entries = InterfaceTerminalAccess.entries(gui);
         if (entries.isEmpty()) return false; // nothing received from the server yet
-        Minecraft mc = Minecraft.getMinecraft();
         Map<String, String> fresh = new HashMap<>();
         for (InterfaceTerminalAccess.Entry e : entries) {
             if (e.inv == null) continue;
             for (int i = 0; i < e.inv.getSizeInventory(); i++) {
                 ItemStack s = e.inv.getStackInSlot(i);
                 if (!EncodeRunner.isEncodedPattern(s) || s.getTagCompound() == null) continue;
-                for (String[] kn : decode(mc, s)) fresh.putIfAbsent(kn[0], kn[1]);
+                Decoded d = decode(s);
+                if (d.outputs.isEmpty()) continue;
+                String name = null;
+                for (Part o : d.outputs) {
+                    if (fresh.containsKey(o.key)) continue;
+                    if (name == null) name = d.outputs.get(0)
+                        .name();
+                    fresh.put(o.key, name);
+                }
             }
         }
         Map<String, String> old = world();
@@ -123,24 +170,19 @@ public final class KnownPatterns {
         return true;
     }
 
-    private static String[][] decode(Minecraft mc, ItemStack pattern) {
-        String[][] cached = decoded.get(pattern.getTagCompound());
+    /** What's in an encoded pattern. Both lists are empty if it can't be read. */
+    public static Decoded decode(ItemStack pattern) {
+        Decoded cached = decoded.get(pattern.getTagCompound());
         if (cached != null) return cached;
-        String[][] result = new String[0][];
+        Decoded result = new Decoded();
         try {
             ICraftingPatternDetails d = ((ICraftingPatternItem) pattern.getItem())
-                .getPatternForItem(pattern, mc.theWorld);
-            if (d != null && d.getAEOutputs() != null) {
-                IAEStack<?>[] outs = d.getAEOutputs();
-                String patternName = null;
-                java.util.List<String[]> list = new java.util.ArrayList<>();
-                for (IAEStack<?> o : outs) {
-                    if (o == null) continue;
-                    if (patternName == null) patternName = name(o);
-                    String k = key(o);
-                    if (!k.isEmpty()) list.add(new String[] { k, patternName });
-                }
-                result = list.toArray(new String[0][]);
+                .getPatternForItem(pattern, Minecraft.getMinecraft().theWorld);
+            if (d != null) {
+                result.crafting = d.isCraftable();
+                result.substitute = d.canSubstitute();
+                read(d.getAEInputs(), result.inputs);
+                read(d.getAEOutputs(), result.outputs);
             }
         } catch (Throwable ignored) {
             // A pattern this AE2 version can't read on the client: treat it as making nothing.
@@ -151,6 +193,27 @@ public final class KnownPatterns {
                 .copy(),
             result);
         return result;
+    }
+
+    private static void read(IAEStack<?>[] stacks, List<Part> into) {
+        if (stacks == null) return;
+        outer: for (IAEStack<?> a : stacks) {
+            if (a == null) continue;
+            String k = key(a);
+            ItemStack shown = a instanceof IAEFluidStack f ? ItemFluidDisplay.createStack(f.getFluidStack())
+                : a instanceof IAEItemStack i ? i.getItemStack() : null;
+            if (k.isEmpty() || shown == null) continue;
+            Part p = new Part(k, shown, a.getStackSize());
+            for (int i = 0; i < into.size(); i++) {
+                Part o = into.get(i);
+                if (o.exactKey()
+                    .equals(p.exactKey())) {
+                    into.set(i, new Part(k, o.stack, o.amount + p.amount));
+                    continue outer;
+                }
+            }
+            into.add(p);
+        }
     }
 
     // ---------------------------------------------------------------- persistence

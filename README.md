@@ -11,9 +11,14 @@ Built against NEI 2.8.145-GTNH, AE2 rv3-beta-1073-GTNH, NotEnoughEnergistics 1.7
 1. **Pick.** In any inventory screen, hover a bookmark in an NEI bookmark *group* and press **Y**:
    the whole group is queued. Hovering an ungrouped bookmark queues just that recipe.
    **Shift+Y** queues every bookmarked recipe. Y with nothing hovered opens the queue.
+   In NEI's recipe window, the list button beside each recipe queues it without a bookmark (click
+   again to take it out), and so does Y over a recipe's result.
 2. **Edit** (the queue screen opens after picking):
    - click an output to drop it (byproducts); click again to keep it
-   - `-` / `+` or the mouse wheel on `xN` sets the multiplier (Shift = 10)
+   - click the multiplier to type one: `64`, `1.5k`, `9*64`, or `=1000` for enough runs to make 1000 of
+     the main output. Tab goes to the next recipe, Enter finishes, Esc undoes.
+   - **Set all** at the top types one multiplier for every recipe
+   - the mouse wheel, `-` and `+` still work: Shift for steps of 10, right-click to halve or double
    - click the machine name to change it, e.g. `LCR`. It is remembered for that NEI recipe type
      and applied to every queued recipe of that type.
    - under the machine is its setup: the programmed circuit and the mold or extruder shape
@@ -21,6 +26,13 @@ Built against NEI 2.8.145-GTNH, AE2 rv3-beta-1073-GTNH, NotEnoughEnergistics 1.7
      pattern goes to.
    - rows marked **Skipped** make something your system can already craft. Click one to encode
      it anyway; click its orange arrow to skip it again.
+   - **Missing** below the list shows every ingredient that no pattern makes and that isn't queued.
+     Click one for its recipes in NEI, click the list button beside the one you want, and you are back in the
+     queue with it added (hold Shift to stay in NEI). Right-click the ones you supply yourself to
+     hide them. Open the Interface Terminal once first, so the mod knows your patterns.
+   - **Export** copies the queue and your machine names as text; **Import** adds what's in such a
+     text. Send it to a friend, or use it in another world. Your own machine names are kept, and
+     interface bindings are never included.
 3. **Encode.** Open a Pattern Terminal (any kind) and click **Encode N recipes** to its left.
    Patterns go to your inventory. It stops if blank patterns or inventory space run out.
 4. **Bind** (once per machine setup). Open the Interface Terminal and click the machine in the panel on
@@ -42,6 +54,17 @@ Built against NEI 2.8.145-GTNH, AE2 rv3-beta-1073-GTNH, NotEnoughEnergistics 1.7
    offered again; Shift-click Auto-bind in the terminal to forget them.
 5. **Upload.** In the Interface Terminal click **Upload N patterns**: each pattern goes into a free
    slot of its machine's interface.
+6. **Check.** In the Interface Terminal click **Check patterns** to look for mistakes in every pattern it
+   shows:
+   - **Duplicates:** several patterns for one item. Exact copies are listed last, since they are normal
+     for machines sharing work.
+   - **Wrong machine:** the interface is bound to a machine that doesn't run that recipe, or to another
+     circuit or mold. Only bound interfaces can be checked. The recipes are looked up in NEI, which takes a moment.
+   - **No source:** ingredients no pattern makes
+   - **Loops:** items that can only be made from each other, so AE2 can never start
+
+   Click a line to go to that pattern in the terminal; its slot gets an orange outline. **Hide** the
+   ones that are on purpose.
 
 **Molds and extruder shapes** work like circuits: they stay out of the pattern, and each one can have its
 own interface. An interface bound to **any mold** takes the patterns of every mold that has no interface

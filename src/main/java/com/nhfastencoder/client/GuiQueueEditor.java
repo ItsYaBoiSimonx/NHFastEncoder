@@ -12,28 +12,51 @@ import net.minecraft.util.EnumChatFormatting;
 
 import org.lwjgl.input.Keyboard;
 
+import codechicken.nei.recipe.GuiCraftingRecipe;
+
 /**
- * The "picking stage" editor: one row per queued recipe. Click an output to drop it (byproducts), use - / + or the
- * mouse wheel on the multiplier, and click the machine name to change which machine that recipe type goes to.
+ * The "picking stage" editor: one row per queued recipe. Click an output to drop it (byproducts), click the multiplier
+ * to type one, and click the machine name to change which machine that recipe type goes to. Below the list are the
+ * ingredients nothing makes yet.
  */
 public class GuiQueueEditor extends UiScreen {
 
-    private static final int ROW_H = 24, ICON = 20, REMOVE_W = 14, MULT_W = 62, MAX_OUTPUTS = 6;
+    private static final int ROW_H = 24, ICON = 20, REMOVE_W = 14, MULT_W = 76, MAX_OUTPUTS = 6;
+    private static final int CHIP_H = 20, CHIP_W = 124, BAR_H = 15;
+
+    /** What is being typed. */
+    private enum Edit {
+        NONE,
+        MACHINE,
+        MULTIPLIER,
+        /** One multiplier for every recipe. */
+        ALL
+    }
+
+    private static boolean missingOpen = true, showHidden;
 
     /** The terminal this was opened from, or null. */
     private final GuiScreen parent;
     private final boolean backToInventory;
     private final ScrollList list = new ScrollList(ROW_H);
 
-    private GuiTextField machineField;
+    private final ScrollList missingList = new ScrollList(CHIP_H);
+
+    private Edit edit = Edit.NONE;
+    private GuiTextField field;
     private QueuedRecipe editing;
-    private FlatButton clear;
+    /** The multiplier before typing, to go back to with Esc. */
+    private int multBefore;
+    private FlatButton clear, export;
+    private String note = "";
+    private long noteUntil;
     private long clearAsked;
 
     public GuiQueueEditor(GuiScreen parent, boolean backToInventory) {
         this.parent = parent;
         this.backToInventory = backToInventory;
         lists.add(list);
+        lists.add(missingList);
     }
 
     @Override
@@ -41,14 +64,40 @@ public class GuiQueueEditor extends UiScreen {
         layout(580, 420);
         Ui.loadMachineIcons();
         commitEdit();
-        int top = py + HEADER + 20;
-        list.place(px + PAD, top, pw - PAD * 2, py + ph - FOOTER - 2 - top);
-        list.setCount(ModData.queue.size());
-        clear = button(1, px + PAD, footerY(), 90, "Clear queue", FlatButton.Kind.DANGER);
+        arrange();
+        clear = button(1, px + PAD, footerY(), 74, "Clear queue", FlatButton.Kind.DANGER);
+        export = button(2, px + PAD + 80, footerY(), 50, "Export", FlatButton.Kind.NORMAL);
+        button(3, px + PAD + 134, footerY(), 50, "Import", FlatButton.Kind.NORMAL);
         button(0, px + pw - PAD - 60, footerY(), 60, "Done", FlatButton.Kind.PRIMARY);
     }
 
     // ---------------------------------------------------------------- layout
+
+    /** Divides the window between the queue and the missing ingredients. */
+    private void arrange() {
+        int top = py + HEADER + 20, bottom = py + ph - FOOTER - 2;
+        int rows = !missingOpen || ModData.queue.isEmpty() ? 0 : (chips().size() + columns() - 1) / columns();
+        int visible = Math.min(rows, ph < 260 ? 1 : ph < 340 ? 2 : 3);
+        int below = ModData.queue.isEmpty() ? 0 : BAR_H + visible * CHIP_H + (visible > 0 ? 3 : 0);
+        list.place(px + PAD, top, pw - PAD * 2, bottom - top - below);
+        list.setCount(ModData.queue.size());
+        missingList.place(px + PAD, bottom - visible * CHIP_H, pw - PAD * 2, visible * CHIP_H);
+        missingList.setCount(rows);
+    }
+
+    private int columns() {
+        return Math.max(1, (pw - PAD * 2 - 8) / CHIP_W);
+    }
+
+    private List<Missing.Item> chips() {
+        List<Missing.Item> l = new ArrayList<>();
+        for (Missing.Item i : Missing.all()) if (showHidden || !i.hidden) l.add(i);
+        return l;
+    }
+
+    private int barY() {
+        return list.y + list.h + 3;
+    }
 
     private int machineX() {
         return list.x + REMOVE_W + 2;
@@ -87,6 +136,7 @@ public class GuiQueueEditor extends UiScreen {
 
     @Override
     protected String summary() {
+        if (System.currentTimeMillis() < noteUntil) return note;
         int skipped = 0;
         for (QueuedRecipe r : ModData.queue) if (KnownPatterns.alreadyMadeBy(r) != null) skipped++;
         return Ui.plural(ModData.queue.size(), "recipe") + (skipped > 0 ? ", " + skipped + " skipped" : "");
@@ -96,9 +146,10 @@ public class GuiQueueEditor extends UiScreen {
     protected void drawContents(int mx, int my) {
         int cy = py + HEADER + 8;
         List<QueuedRecipe> q = ModData.queue;
-        list.setCount(q.size());
+        arrange();
         Ui.round(list.x - 1, list.y - 1, list.w + 2, list.h + 2, Ui.INSET);
         clear.enabled = !q.isEmpty();
+        export.enabled = !q.isEmpty() || !ModData.machineByHandler.isEmpty();
         clear.displayString = System.currentTimeMillis() - clearAsked < 3000 ? "Click again" : "Clear queue";
         if (q.isEmpty()) {
             int y = list.y + 20;
@@ -110,12 +161,20 @@ public class GuiQueueEditor extends UiScreen {
                 y += 12;
                 Ui.textCenter((String) l, list.x + list.w / 2, y, Ui.MUTED);
             }
+            buttonTips(mx, my);
             return;
         }
         Ui.text("Machine", machineX() + 3, cy, Ui.MUTED);
         Ui.text("Inputs", inputsX(), cy, Ui.MUTED);
         Ui.textRight("Outputs", multX() - 10, cy, Ui.MUTED);
-        Ui.textCenter("Multiplier", multX() + MULT_W / 2, cy, Ui.MUTED);
+        if (edit == Edit.ALL) {
+            drawField(multX(), cy - 4, MULT_W);
+        } else {
+            boolean over = overAll(mx, my);
+            Ui.round(multX(), cy - 3, MULT_W, 13, over ? Ui.CONTROL_HOVER : Ui.ROW);
+            Ui.textCenter("Set all", multX() + MULT_W / 2, cy, over ? Ui.TEXT : Ui.MUTED);
+            if (over) tip(mx, my, multiplierHelp("Click to set every multiplier at once"));
+        }
 
         list.advance();
         int hmy = list.over(mx, my) ? my : -1;
@@ -123,6 +182,85 @@ public class GuiQueueEditor extends UiScreen {
         for (int i = list.first(); i < list.end(); i++) drawRow(q.get(i), list.rowY(i), i, mx, hmy);
         Ui.unclip();
         list.drawBar(mx, my);
+        drawMissing(mx, my);
+        buttonTips(mx, my);
+    }
+
+    private void buttonTips(int mx, int my) {
+        int y = footerY();
+        if (Ui.in(mx, my, px + PAD + 80, y, 50, 16)) tip(
+            mx,
+            my,
+            "Copy the queue as text",
+            gray("Holds the recipes, multipliers and machine names."),
+            gray("Paste it to a friend, or import it in another world."));
+        else if (Ui.in(mx, my, px + PAD + 134, y, 50, 16)) tip(
+            mx,
+            my,
+            "Add the export you copied",
+            gray("Recipes already queued are left alone, and so are"),
+            gray("machines you have named yourself."));
+    }
+
+    private boolean overAll(int mx, int my) {
+        return Ui.in(mx, my, multX(), py + HEADER + 5, MULT_W, 13);
+    }
+
+    private void drawMissing(int mx, int my) {
+        List<Missing.Item> chips = chips();
+        int n = Missing.count(), hidden = Missing.all()
+            .size() - n;
+        int y = barY(), x = list.x;
+        if (n + hidden == 0) {
+            Ui.check(x + 2, y + 1, Ui.GREEN);
+            Ui.text("Every ingredient has a pattern or is queued", x + 13, y, Ui.MUTED);
+            return;
+        }
+        boolean over = Ui.in(mx, my, x, y - 3, list.w - (hidden > 0 ? 74 : 0), BAR_H - 1);
+        if (missingOpen) Ui.down(x + 1, y + 2, over ? Ui.TEXT : Ui.MUTED);
+        else Ui.chevron(x + 2, y, over ? Ui.TEXT : Ui.MUTED);
+        int tx = x + 13, right = x + list.w;
+        if (hidden > 0) {
+            String s = showHidden ? "hide " + hidden : hidden + " hidden";
+            boolean overHidden = Ui.in(mx, my, right - 74, y - 3, 74, BAR_H - 1);
+            Ui.textRight(s, right - 2, y, overHidden ? Ui.TEXT : Ui.FAINT);
+            right -= 74;
+        }
+        String head = "Missing: " + n;
+        Ui.text(head, tx, y, n > 0 ? Ui.AMBER : Ui.MUTED);
+        tx += Ui.width(head) + 8;
+        String why = KnownPatterns.seenAny() ? "no pattern makes them and they aren't queued"
+            : "open the Interface Terminal once, so your patterns count";
+        Ui.text(Ui.fit(why, right - tx - 4), tx, y, KnownPatterns.seenAny() ? Ui.FAINT : Ui.MUTED);
+        if (!missingOpen || chips.isEmpty()) return;
+
+        missingList.advance();
+        int cols = columns(), w = missingList.rowW() / cols;
+        boolean inside = missingList.over(mx, my);
+        Ui.clip(missingList.x, missingList.y, missingList.w, missingList.h);
+        for (int row = missingList.first(); row < missingList.end(); row++) {
+            for (int c = 0; c < cols && row * cols + c < chips.size(); c++) {
+                Missing.Item i = chips.get(row * cols + c);
+                int cx = missingList.x + c * w, cy = missingList.rowY(row);
+                boolean on = inside && Ui.in(mx, my, cx, cy, w - 3, CHIP_H - 2);
+                Ui.round(cx, cy, w - 3, CHIP_H - 2, on ? Ui.CONTROL_HOVER : i.hidden ? Ui.ROW : Ui.CONTROL);
+                Ui.item(i.stack, cx + 2, cy + 1, "");
+                Ui.text(Ui.fit(i.stack.getDisplayName(), w - 26), cx + 21, cy + 5, i.hidden ? Ui.FAINT : Ui.TEXT);
+                if (!on) continue;
+                String by = String.join(", ", i.neededBy.subList(0, Math.min(3, i.neededBy.size())));
+                itemTip(
+                    mx,
+                    my,
+                    i.stack,
+                    gray(
+                        "Needed by " + by + (i.neededBy.size() > 3 ? " and " + (i.neededBy.size() - 3) + " more" : "")),
+                    EnumChatFormatting.AQUA + "Click for its recipes, then queue the one you want",
+                    EnumChatFormatting.AQUA
+                        + (i.hidden ? "Right-click to list it again" : "Right-click if you supply it yourself"));
+            }
+        }
+        Ui.unclip();
+        missingList.drawBar(mx, my);
     }
 
     private void drawRow(QueuedRecipe r, int y, int index, int mx, int my) {
@@ -211,15 +349,57 @@ public class GuiQueueEditor extends UiScreen {
         } else {
             step(m, y + 4, "-", mx, my);
             step(m + MULT_W - 14, y + 4, "+", mx, my);
-            Ui.textCenter("x" + r.multiplier, m + MULT_W / 2, y + 8, r.multiplier > 1 ? 0xFF9CC7F5 : Ui.TEXT);
-            if (Ui.in(mx, my, m, y, MULT_W, ROW_H - 1)) {
-                tip(mx, my, "Multiplier", gray("Scroll, or click - and +. Hold Shift for steps of 10."));
+            int fx = m + 16, fw = MULT_W - 32;
+            if (edit == Edit.MULTIPLIER && editing == r) {
+                drawField(fx, y + 3, fw);
+            } else {
+                boolean over = Ui.in(mx, my, fx, y + 3, fw, 17);
+                Ui.round(fx, y + 4, fw, 15, over ? Ui.CONTROL_HOVER : Ui.INSET);
+                Ui.textCenter("x" + r.multiplier, fx + fw / 2, y + 8, r.multiplier > 1 ? 0xFF9CC7F5 : Ui.TEXT);
+                if (over) tip(mx, my, multiplierHelp("Click to type a multiplier"));
+                else if (Ui.in(mx, my, m, y, MULT_W, ROW_H - 1)) tip(
+                    mx,
+                    my,
+                    Ui.in(mx, my, m, y, 15, ROW_H - 1) ? "One less" : "One more",
+                    gray("Shift-click for 10, right-click to " + (mx < fx ? "halve" : "double")));
             }
         }
     }
 
     private static boolean isForced(QueuedRecipe r) {
         return r.forceEncode && ModConfig.skipExisting && KnownPatterns.madeBy(r) != null;
+    }
+
+    private List<String> multiplierHelp(String first) {
+        List<String> l = new ArrayList<>();
+        l.add(first);
+        l.add(gray("64 or 1.5k: that many times"));
+        l.add(gray("9*64: works it out"));
+        l.add(gray("=1000: enough for 1000 of the main output"));
+        if (edit != Edit.ALL) l.add(gray("Tab goes to the next recipe. Scrolling works too."));
+        return l;
+    }
+
+    private void drawField(int x, int y, int w) {
+        boolean bad = edit != Edit.MACHINE && !field.getText()
+            .trim()
+            .isEmpty() && !valid();
+        Ui.box(x, y, w, 17, Ui.INSET, bad ? Ui.RED : Ui.ACCENT);
+        field.xPosition = x + 4;
+        field.yPosition = y + 5;
+        field.width = w - 6;
+        field.drawTextBox();
+    }
+
+    /** Whether the multiplier typed so far means something. */
+    private boolean valid() {
+        QueuedRecipe r = edit == Edit.ALL ? firstProcessing() : editing;
+        return r != null && Multiplier.parse(field.getText(), r) > 0;
+    }
+
+    private static QueuedRecipe firstProcessing() {
+        for (QueuedRecipe r : ModData.queue) if (!r.crafting) return r;
+        return null;
     }
 
     private void step(int x, int y, String s, int mx, int my) {
@@ -230,10 +410,8 @@ public class GuiQueueEditor extends UiScreen {
 
     private void drawMachine(QueuedRecipe r, int y, int mx, int my) {
         int x = machineX(), w = machineW();
-        if (editing == r && machineField != null) {
-            Ui.box(x, y + 3, w, 17, Ui.INSET, Ui.ACCENT);
-            machineField.yPosition = y + 7;
-            machineField.drawTextBox();
+        if (edit == Edit.MACHINE && editing == r) {
+            drawField(x, y + 3, w);
             return;
         }
         Target t = r.target();
@@ -286,9 +464,9 @@ public class GuiQueueEditor extends UiScreen {
 
     @Override
     protected void mouseClicked(int mx, int my, int button) {
-        if (machineField != null) {
-            if (Ui.in(mx, my, machineX(), machineField.yPosition - 4, machineW(), 17)) {
-                machineField.mouseClicked(mx, machineField.yPosition + 1, button);
+        if (edit != Edit.NONE) {
+            if (Ui.in(mx, my, field.xPosition - 4, field.yPosition - 5, field.width + 6, 17)) {
+                field.mouseClicked(mx, field.yPosition + 1, button);
                 return;
             }
             commitEdit();
@@ -298,10 +476,24 @@ public class GuiQueueEditor extends UiScreen {
 
     @Override
     protected void clicked(int mx, int my, int button) {
+        if (ModData.queue.isEmpty()) return;
+        if (button == 0 && overAll(mx, my)) {
+            if (firstProcessing() != null) startEdit(Edit.ALL, null, "");
+            return;
+        }
+        if (clickedMissing(mx, my, button)) return;
         int row = list.at(mx, my);
-        if (row < 0 || row >= ModData.queue.size() || button != 0) return;
+        if (row < 0 || row >= ModData.queue.size()) return;
         QueuedRecipe r = ModData.queue.get(row);
         int y = list.rowY(row), cy = y + 4;
+        if (!r.crafting && Ui.in(mx, my, multX(), y, MULT_W, ROW_H - 1)) {
+            int step = isShiftKeyDown() ? 10 : 1;
+            if (mx < multX() + 15) setMult(r, button == 1 ? r.multiplier / 2 : r.multiplier - step);
+            else if (mx >= multX() + MULT_W - 15) setMult(r, button == 1 ? r.multiplier * 2L : r.multiplier + step);
+            else editMultiplier(row);
+            return;
+        }
+        if (button != 0) return;
 
         if (Ui.in(mx, my, list.x, y, REMOVE_W, ROW_H - 1)) {
             ModData.queue.remove(row);
@@ -310,7 +502,7 @@ public class GuiQueueEditor extends UiScreen {
             return;
         }
         if (Ui.in(mx, my, machineX(), y + 1, machineW(), ROW_H - 3)) {
-            startEdit(r, y);
+            startEdit(Edit.MACHINE, r, r.machine);
             return;
         }
         int rx = inputsX() - 3;
@@ -332,15 +524,45 @@ public class GuiQueueEditor extends UiScreen {
                 return;
             }
         }
-        if (!r.crafting) {
-            int step = isShiftKeyDown() ? 10 : 1;
-            if (Ui.in(mx, my, multX(), y + 4, 14, 15)) changeMult(r, -step);
-            else if (Ui.in(mx, my, multX() + MULT_W - 14, y + 4, 14, 15)) changeMult(r, step);
-        }
     }
 
-    private void changeMult(QueuedRecipe r, int delta) {
-        r.multiplier = Math.max(1, Math.min(1_000_000, r.multiplier + delta));
+    /** Clicks on the missing ingredients and the line above them. */
+    private boolean clickedMissing(int mx, int my, int button) {
+        int hidden = Missing.all()
+            .size() - Missing.count();
+        int y = barY(), right = list.x + list.w;
+        if (hidden > 0 && Ui.in(mx, my, right - 74, y - 3, 74, BAR_H - 1)) {
+            showHidden = !showHidden;
+            missingOpen |= showHidden;
+            return true;
+        }
+        if (Missing.all()
+            .isEmpty()) return false;
+        if (Ui.in(mx, my, list.x, y - 3, list.w, BAR_H - 1)) {
+            missingOpen = !missingOpen;
+            return true;
+        }
+        int row = missingOpen ? missingList.at(mx, my) : -1;
+        if (row < 0) return false;
+        int cols = columns(), w = missingList.rowW() / cols, c = (mx - missingList.x) / w;
+        List<Missing.Item> chips = chips();
+        if (c >= cols || row * cols + c >= chips.size()) return true;
+        Missing.Item i = chips.get(row * cols + c);
+        if (button == 1) {
+            ModData.hide(Missing.hideKey(i.key), !i.hidden);
+        } else if (button == 0 && !GuiCraftingRecipe.openRecipeGui("item", i.stack.copy())) {
+            note("NEI has no recipe for that");
+        }
+        return true;
+    }
+
+    private void note(String s) {
+        note = s;
+        noteUntil = System.currentTimeMillis() + 6000;
+    }
+
+    private void setMult(QueuedRecipe r, long value) {
+        r.multiplier = Multiplier.clamp(value, r);
         ModData.save();
     }
 
@@ -348,54 +570,135 @@ public class GuiQueueEditor extends UiScreen {
     protected boolean wheel(int mx, int my, int notches) {
         int row = list.at(mx, my);
         if (row < 0 || mx < multX() || ModData.queue.get(row).crafting) return false;
-        changeMult(ModData.queue.get(row), notches * (isShiftKeyDown() ? 10 : 1));
+        commitEdit();
+        QueuedRecipe r = ModData.queue.get(row);
+        setMult(r, r.multiplier + notches * (isShiftKeyDown() ? 10 : 1));
         return true;
     }
 
-    private void startEdit(QueuedRecipe r, int y) {
+    private void startEdit(Edit what, QueuedRecipe r, String text) {
+        edit = what;
         editing = r;
-        machineField = new GuiTextField(fontRendererObj, machineX() + 4, y + 7, machineW() - 8, 9);
-        machineField.setEnableBackgroundDrawing(false);
-        machineField.setMaxStringLength(48);
-        machineField.setText(r.machine);
-        machineField.setFocused(true);
+        field = new GuiTextField(fontRendererObj, 0, 0, 10, 9);
+        field.setEnableBackgroundDrawing(false);
+        field.setMaxStringLength(what == Edit.MACHINE ? 48 : 16);
+        // The box only gets its size when it's drawn; without one the text would start scrolled to its end.
+        field.width = (what == Edit.MACHINE ? machineW() : MULT_W - 32) - 6;
+        field.setText(text);
+        field.setFocused(true);
+        field.setCursorPositionEnd();
+    }
+
+    /** Opens the multiplier of a row for typing, with the old number selected so that typing replaces it. */
+    private void editMultiplier(int row) {
+        QueuedRecipe r = ModData.queue.get(row);
+        multBefore = r.multiplier;
+        startEdit(Edit.MULTIPLIER, r, Integer.toString(r.multiplier));
+        field.setSelectionPos(0);
+        list.reveal(row);
+    }
+
+    /** Goes on to the next (or previous) recipe that has a multiplier. */
+    private void editNext(int dir) {
+        int row = ModData.queue.indexOf(editing);
+        commitEdit();
+        for (int i = row + dir; row >= 0 && i >= 0 && i < ModData.queue.size(); i += dir) {
+            if (ModData.queue.get(i).crafting) continue;
+            editMultiplier(i);
+            return;
+        }
+    }
+
+    /**
+     * Takes characters that can't be part of a multiplier out of the box again. Checking the typed character first
+     * isn't enough: lwjgl3ify hands the text to the box by itself, and what one key leaves behind comes with the next.
+     */
+    private void dropLetters() {
+        String t = field.getText();
+        StringBuilder kept = new StringBuilder();
+        int cursor = field.getCursorPosition();
+        for (int i = 0; i < t.length(); i++) {
+            if (Multiplier.accepts(t.charAt(i))) kept.append(t.charAt(i));
+            else if (i < field.getCursorPosition()) cursor--;
+        }
+        if (kept.length() == t.length()) return;
+        field.setText(kept.toString());
+        field.setCursorPosition(cursor);
+    }
+
+    private void endEdit() {
+        // Also tells lwjgl3ify that nothing is being typed any more.
+        if (edit != Edit.NONE) field.setFocused(false);
+        edit = Edit.NONE;
+        editing = null;
     }
 
     private void commitEdit() {
-        if (editing != null && machineField != null) {
-            String t = machineField.getText()
-                .trim();
-            if (!t.isEmpty() && !t.equals(editing.machine)) {
-                ModData.setMachine(editing, t);
+        Edit was = edit;
+        QueuedRecipe r = editing;
+        endEdit();
+        if (was == Edit.NONE) return;
+        String t = field.getText()
+            .trim();
+        if (was == Edit.MACHINE) {
+            if (!t.isEmpty() && !t.equals(r.machine)) {
+                ModData.setMachine(r, t);
                 Ui.loadMachineIcons();
             }
+        } else if (was == Edit.MULTIPLIER) {
+            int m = Multiplier.parse(t, r);
+            setMult(r, m > 0 ? m : multBefore);
+        } else {
+            int n = 0;
+            for (QueuedRecipe q : ModData.queue) {
+                int m = q.crafting ? -1 : Multiplier.parse(t, q);
+                if (m <= 0) continue;
+                q.multiplier = m;
+                n++;
+            }
+            if (n > 0) {
+                ModData.save();
+                note("Set " + Ui.plural(n, "multiplier"));
+            }
         }
-        editing = null;
-        machineField = null;
+    }
+
+    private void cancelEdit() {
+        if (edit == Edit.MULTIPLIER) editing.multiplier = multBefore;
+        endEdit();
     }
 
     @Override
     protected void keyTyped(char c, int key) {
-        if (machineField == null) {
+        if (edit == Edit.NONE) {
             super.keyTyped(c, key);
-        } else if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) {
-            commitEdit();
-        } else if (key == Keyboard.KEY_ESCAPE) {
-            editing = null;
-            machineField = null;
-        } else {
-            machineField.textboxKeyTyped(c, key);
+            return;
+        }
+        boolean mult = edit == Edit.MULTIPLIER;
+        if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) commitEdit();
+        else if (key == Keyboard.KEY_ESCAPE) cancelEdit();
+        else if (mult && (key == Keyboard.KEY_TAB || key == Keyboard.KEY_UP || key == Keyboard.KEY_DOWN))
+            editNext(key == Keyboard.KEY_UP || key == Keyboard.KEY_TAB && isShiftKeyDown() ? -1 : 1);
+        else {
+            field.textboxKeyTyped(c, key);
+            if (edit != Edit.MACHINE) dropLetters();
+            // Show the amounts while typing.
+            if (mult) {
+                int m = Multiplier.parse(field.getText(), editing);
+                editing.multiplier = m > 0 ? m : multBefore;
+            }
         }
     }
 
     @Override
     public void updateScreen() {
         super.updateScreen();
-        if (machineField != null) machineField.updateCursorCounter();
+        if (edit != Edit.NONE) field.updateCursorCounter();
     }
 
     @Override
     protected void actionPerformed(GuiButton b) {
+        commitEdit();
         if (b.id == 0) {
             back();
         } else if (b.id == 1) {
@@ -404,6 +707,18 @@ public class GuiQueueEditor extends UiScreen {
                 ModData.save();
                 clearAsked = 0;
             } else clearAsked = System.currentTimeMillis();
+        } else if (b.id == 2) {
+            String text = Share.write(ModData.queue, ModData.machineByHandler);
+            if (text != null) setClipboardString(text);
+            note(
+                text == null ? "Couldn't export, see the log"
+                    : "Copied " + Ui.plural(ModData.queue.size(), "recipe")
+                        + " and "
+                        + Ui.plural(ModData.machineByHandler.size(), "machine name"));
+        } else if (b.id == 3) {
+            Share.Result res = Share.importText(getClipboardString());
+            Ui.loadMachineIcons();
+            note(res.summary());
         }
     }
 
@@ -411,7 +726,9 @@ public class GuiQueueEditor extends UiScreen {
     protected void back() {
         commitEdit();
         if (parent != null) mc.displayGuiScreen(parent);
-        else if (!backToInventory || mc.thePlayer == null) mc.displayGuiScreen(null);
+        else if (mc.thePlayer == null) mc.displayGuiScreen(null);
+        // Also closes a chest or the like on the server; NEI may have replaced the open container meanwhile.
+        else if (!backToInventory) mc.thePlayer.closeScreen();
         else if (mc.playerController.isInCreativeMode()) mc.displayGuiScreen(new GuiContainerCreative(mc.thePlayer));
         else mc.displayGuiScreen(new GuiInventory(mc.thePlayer));
     }

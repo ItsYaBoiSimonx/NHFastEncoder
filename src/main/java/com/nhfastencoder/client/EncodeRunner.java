@@ -274,12 +274,13 @@ public final class EncodeRunner {
         NBTTagCompound tag = pattern.getTagCompound() == null ? new NBTTagCompound()
             : (NBTTagCompound) pattern.getTagCompound()
                 .copy();
-        ModData.pending.add(
-            new ModData.PendingPattern(
-                tag,
-                f.recipe.target(),
-                Chat.label(f.recipe),
-                KnownPatterns.key(f.recipe.displayStack())));
+        ModData.PendingPattern p = new ModData.PendingPattern(
+            tag,
+            f.recipe.target(),
+            Chat.label(f.recipe),
+            KnownPatterns.key(f.recipe.displayStack()));
+        for (String k : f.recipe.enabledOutputKeys()) if (!p.outputKeys.contains(k)) p.outputKeys.add(k);
+        ModData.pending.add(p);
         encoded++;
     }
 

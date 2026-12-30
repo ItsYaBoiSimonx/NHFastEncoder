@@ -18,7 +18,11 @@ import org.lwjgl.opengl.GL11;
 
 import appeng.client.gui.implementations.GuiInterfaceTerminal;
 import appeng.client.gui.implementations.GuiPatternTerm;
+import codechicken.nei.NEICPH;
 import codechicken.nei.guihook.IContainerInputHandler;
+import codechicken.nei.recipe.GuiRecipe;
+import codechicken.nei.recipe.GuiRecipeButton;
+import codechicken.nei.recipe.Recipe;
 import cpw.mods.fml.client.registry.ClientRegistry;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
@@ -39,10 +43,15 @@ public class ClientEvents implements IContainerInputHandler {
     private static final int BTN_BIND = 0x5BA3;
     private static final int BTN_UPLOAD = 0x5BA4;
     private static final int BTN_AUTO = 0x5BA5;
-    private static final int PANEL = 0x5BA6;
+    private static final int BTN_CHECK = 0x5BA6;
+    private static final int PANEL = 0x5BA7;
 
     /** The interface clicked in the Interface Terminal's list; Bind binds it. */
     private static InterfaceRef selectedIface;
+    /** One of its pattern slots to point out, or -1. */
+    private static int selectedSlot = -1;
+    /** Set to scroll to the selected interface once the terminal is open again. */
+    private static boolean scrollToSelected;
     private static boolean bindWasDown, clickWasDown;
     private static int scanTimer;
 
@@ -61,6 +70,11 @@ public class ClientEvents implements IContainerInputHandler {
 
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.currentScreen instanceof GuiInterfaceTerminal gui) {
+            if (scrollToSelected) {
+                scrollToSelected = false;
+                if (!InterfaceTerminalAccess.scrollTo(gui, selectedIface))
+                    Chat.info("The terminal is hiding that interface: " + selectedIface.describe() + ".");
+            }
             // Keep the list of what the system can already craft up to date while the terminal is open.
             if (scanTimer++ % 20 == 5 && KnownPatterns.scan(gui)) ModData.save();
             // Polled rather than typed, because AE2's terminal does not pass every key on.
@@ -74,7 +88,11 @@ public class ClientEvents implements IContainerInputHandler {
             bindWasDown = down;
         } else {
             // These return to the same terminal, so keep the selection while they are open.
-            if (!(mc.currentScreen instanceof UiScreen)) selectedIface = null;
+            if (!(mc.currentScreen instanceof UiScreen) && !(mc.currentScreen instanceof GuiRecipe)) {
+                selectedIface = null;
+                selectedSlot = -1;
+                scrollToSelected = false;
+            }
             bindWasDown = false;
             clickWasDown = false;
             scanTimer = 0;
@@ -99,22 +117,25 @@ public class ClientEvents implements IContainerInputHandler {
                 event.buttonList.add(new FlatButton(BTN_EDIT, p[0] + 112, p[1], 72, 16, "", FlatButton.Kind.NORMAL));
             }
         } else if (gui instanceof GuiInterfaceTerminal) {
-            int[] p = placeLeft(gui, 142);
+            int[] p = placeLeft(gui, 161);
             if (p != null) {
                 int x = p[0] + 5, y = p[1], w = p[2] - 10;
-                event.buttonList.add(new TerminalPanel(PANEL, p[0], y, p[2], 142, 111));
+                event.buttonList.add(new TerminalPanel(PANEL, p[0], y, p[2], 161, 130));
                 event.buttonList.add(new TerminalPanel.MachineButton(BTN_MACHINE, x, y + 21, w, 26));
                 event.buttonList.add(new FlatButton(BTN_BIND, x, y + 50, w, 16, "", FlatButton.Kind.NORMAL));
                 event.buttonList.add(new FlatButton(BTN_UPLOAD, x, y + 69, w, 17, "", FlatButton.Kind.PRIMARY));
                 event.buttonList.add(new FlatButton(BTN_AUTO, x, y + 89, w, 16, "Auto-bind", FlatButton.Kind.NORMAL));
+                event.buttonList
+                    .add(new FlatButton(BTN_CHECK, x, y + 108, w, 16, "Check patterns", FlatButton.Kind.NORMAL));
             } else {
                 // Not enough room on the left: one row above (or below) the terminal.
-                p = place(gui, 316, false);
+                p = place(gui, 318, false);
                 int x = p[0], y = p[1];
-                event.buttonList.add(new TerminalPanel.MachineButton(BTN_MACHINE, x, y, 124, 16));
-                event.buttonList.add(new FlatButton(BTN_BIND, x + 126, y, 60, 16, "", FlatButton.Kind.NORMAL));
-                event.buttonList.add(new FlatButton(BTN_UPLOAD, x + 188, y, 64, 16, "", FlatButton.Kind.PRIMARY));
-                event.buttonList.add(new FlatButton(BTN_AUTO, x + 254, y, 60, 16, "Auto-bind", FlatButton.Kind.NORMAL));
+                event.buttonList.add(new TerminalPanel.MachineButton(BTN_MACHINE, x, y, 102, 16));
+                event.buttonList.add(new FlatButton(BTN_BIND, x + 104, y, 50, 16, "", FlatButton.Kind.NORMAL));
+                event.buttonList.add(new FlatButton(BTN_UPLOAD, x + 156, y, 64, 16, "", FlatButton.Kind.PRIMARY));
+                event.buttonList.add(new FlatButton(BTN_AUTO, x + 222, y, 54, 16, "Auto-bind", FlatButton.Kind.NORMAL));
+                event.buttonList.add(new FlatButton(BTN_CHECK, x + 278, y, 40, 16, "Check", FlatButton.Kind.NORMAL));
             }
         }
     }
@@ -148,13 +169,13 @@ public class ClientEvents implements IContainerInputHandler {
         if (preferBelow ? roomBelow : !roomAbove && roomBelow) y = top + ySize + 1;
         else if (roomAbove) y = top - 17;
         else y = 1;
-        return new int[] { Math.max(0, left), y };
+        return new int[] { Math.max(0, Math.min(left, gui.width - width)), y };
     }
 
     @SubscribeEvent
     public void onAction(GuiScreenEvent.ActionPerformedEvent.Pre event) {
         int id = event.button.id;
-        if (id < BTN_ENCODE || id > BTN_AUTO) return;
+        if (id < BTN_ENCODE || id > BTN_CHECK) return;
         event.setCanceled(true);
         switch (id) {
             case BTN_ENCODE -> {
@@ -200,8 +221,42 @@ public class ClientEvents implements IContainerInputHandler {
                         .displayGuiScreen(new GuiAutoBind(gui, AutoBind.suggest(InterfaceTerminalAccess.entries(gui))));
                 }
             }
+            case BTN_CHECK -> {
+                if (!(event.gui instanceof GuiInterfaceTerminal gui)) return;
+                if (!InterfaceTerminalAccess.available()) {
+                    Chat.warn("This AE2 version's Interface Terminal isn't supported, so patterns can't be checked.");
+                } else {
+                    Minecraft.getMinecraft()
+                        .displayGuiScreen(new GuiCheckup(gui, new Checkup(InterfaceTerminalAccess.entries(gui))));
+                }
+            }
             default -> {}
         }
+    }
+
+    /** Selects an interface (and one of its slots, unless -1) and scrolls to it when the terminal is back. */
+    public static void show(InterfaceRef ref, int slot) {
+        selectedIface = ref;
+        selectedSlot = slot;
+        scrollToSelected = true;
+    }
+
+    /** Adds the queue button to each recipe NEI shows, above its own buttons. */
+    @SubscribeEvent
+    public void onRecipeButtons(GuiRecipeButton.UpdateRecipeButtonsEvent.Post event) {
+        int x = Math.min(166, event.recipeWidget.w) - GuiRecipeButton.BUTTON_WIDTH;
+        int y = event.recipeWidget.h - 6;
+        for (GuiRecipeButton b : event.buttonList) {
+            if (b.xPosition + b.width > x && b.xPosition < x + GuiRecipeButton.BUTTON_WIDTH)
+                y = Math.min(y, b.yPosition - 1);
+        }
+        y -= GuiRecipeButton.BUTTON_HEIGHT;
+        if (y < 0) {
+            // A low recipe with no room above them: to the left of the lowest one.
+            y = event.recipeWidget.h - 6 - GuiRecipeButton.BUTTON_HEIGHT;
+            x -= GuiRecipeButton.BUTTON_WIDTH + 1;
+        }
+        event.buttonList.add(new QueueRecipeButton(event.recipeWidget.getRecipeHandlerRef(), x, y));
     }
 
     @SubscribeEvent
@@ -243,7 +298,7 @@ public class ClientEvents implements IContainerInputHandler {
                     b.displayString = b.width < 100 ? "Upload (" + n + ")" : "Upload " + Ui.plural(n, "pattern");
                     b.enabled = n > 0 && !UploadRunner.running();
                 }
-                case BTN_AUTO -> b.enabled = !UploadRunner.running();
+                case BTN_AUTO, BTN_CHECK -> b.enabled = !UploadRunner.running();
                 default -> {}
             }
         }
@@ -255,6 +310,8 @@ public class ClientEvents implements IContainerInputHandler {
 
     private static String encodeHint() {
         if (ModData.queue.isEmpty()) return "Pick recipes from your NEI bookmarks to queue them.";
+        int missing = Missing.count();
+        if (missing > 0) return Ui.plural(missing, "ingredient") + " without a pattern. Edit the queue to see them.";
         return "Edit the queue to drop outputs or multiply recipes.";
     }
 
@@ -294,23 +351,31 @@ public class ClientEvents implements IContainerInputHandler {
             InterfaceTerminalAccess.Entry e = InterfaceTerminalAccess.at(gui, mx, my);
             if (e != null) {
                 selectedIface = e.toCleanRef();
+                selectedSlot = -1;
             }
         }
         clickWasDown = down;
 
-        int[] b = InterfaceTerminalAccess.bounds(gui, InterfaceTerminalAccess.find(gui, selectedIface));
+        InterfaceTerminalAccess.Entry selected = InterfaceTerminalAccess.find(gui, selectedIface);
+        int[] b = InterfaceTerminalAccess.bounds(gui, selected);
         if (b == null) return;
         // Items are drawn at a raised z with depth testing on; switch it off so the outline sits on top.
         GL11.glDisable(GL11.GL_LIGHTING);
         GL11.glDisable(GL11.GL_DEPTH_TEST);
         int fill = 0x304FC27B, edge = Ui.GREEN;
+        outline(b, fill, edge);
+        int[] s = InterfaceTerminalAccess.slotBounds(gui, selected, selectedSlot);
+        if (s != null) outline(s, 0x40E9B44C, Ui.AMBER);
+        GL11.glEnable(GL11.GL_DEPTH_TEST);
+        GL11.glColor4f(1f, 1f, 1f, 1f);
+    }
+
+    private static void outline(int[] b, int fill, int edge) {
         Gui.drawRect(b[0], b[1], b[2], b[3], fill);
         Gui.drawRect(b[0], b[1], b[0] + 1, b[3], edge);
         Gui.drawRect(b[2] - 1, b[1], b[2], b[3], edge);
         Gui.drawRect(b[0], b[1], b[2], b[1] + 1, edge);
         Gui.drawRect(b[0], b[3] - 1, b[2], b[3], edge);
-        GL11.glEnable(GL11.GL_DEPTH_TEST);
-        GL11.glColor4f(1f, 1f, 1f, 1f);
     }
 
     private static void bindSelected(InterfaceTerminalAccess.Entry entry) {
@@ -342,6 +407,13 @@ public class ClientEvents implements IContainerInputHandler {
     public boolean lastKeyTyped(GuiContainer gui, char keyChar, int keyID) {
         if (keyID != PICK.getKeyCode() || keyID <= 0) return false;
         BookmarkPicker.Result res = BookmarkPicker.pick(GuiScreen.isShiftKeyDown());
+        if (!res.hoveredSomething && gui instanceof GuiRecipe<?>recipes) {
+            QueuedRecipe r = hoveredRecipe(recipes);
+            if (r != null) {
+                res.hoveredSomething = true;
+                res.recipes.add(r);
+            }
+        }
         if (res.hoveredSomething) {
             int added = ModData.addAll(res.recipes);
             int dupes = res.recipes.size() - added;
@@ -352,6 +424,8 @@ public class ClientEvents implements IContainerInputHandler {
                     + " recipe(s)"
                     + (dupes > 0 ? ", " + dupes + " already queued" : "")
                     + (made > 0 ? ", " + made + " already craftable (will be skipped)" : "")
+                    + (Missing.count() > 0 ? ", " + Ui.plural(Missing.count(), "ingredient") + " without a pattern"
+                        : "")
                     + (res.unresolved > 0 ? ", " + res.unresolved + " couldn't be found in NEI" : "")
                     + ".");
         }
@@ -359,7 +433,29 @@ public class ClientEvents implements IContainerInputHandler {
         return true;
     }
 
+    /** The recipe in NEI's recipe window whose result is under the mouse. */
+    private static QueuedRecipe hoveredRecipe(GuiRecipe<?> gui) {
+        Recipe focused = gui.getFocusedRecipe();
+        if (focused == null) return null;
+        for (int i : gui.getRecipeIndices()) {
+            if (Recipe.of(gui.getHandler(), i)
+                .getRecipeId()
+                .equals(focused.getRecipeId())) return RecipeCapture.capture(gui.getHandler(), i);
+        }
+        return null;
+    }
+
     public static void openEditor(GuiContainer from) {
+        if (from instanceof GuiRecipe<?>recipes) {
+            // Go by the screen NEI was opened from.
+            if (recipes.getFirstScreenGeneral() instanceof GuiQueueEditor editor) {
+                Minecraft.getMinecraft()
+                    .displayGuiScreen(editor);
+                NEICPH.sendRequestContainer();
+                return;
+            }
+            from = recipes.getFirstScreen();
+        }
         boolean backToInventory = from instanceof GuiInventory || from instanceof GuiContainerCreative;
         boolean terminal = from instanceof GuiPatternTerm || from instanceof GuiInterfaceTerminal;
         Minecraft.getMinecraft()

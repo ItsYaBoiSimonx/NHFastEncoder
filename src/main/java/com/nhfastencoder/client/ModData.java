@@ -32,6 +32,9 @@ public final class ModData {
         /** Key of the recipe's main output (see {@link KnownPatterns#key}), to spot recipes already encoded. */
         public final String outputKey;
 
+        /** Keys of everything the pattern makes, the main output included. */
+        public final List<String> outputKeys = new ArrayList<>();
+
         /** Encoded by 0.3.5 or earlier, which didn't record molds. */
         public boolean moldUnknown;
 
@@ -40,6 +43,7 @@ public final class ModData {
             this.target = target;
             this.label = label;
             this.outputKey = outputKey == null ? "" : outputKey;
+            outputKeys.add(this.outputKey);
         }
 
         public Target target() {
@@ -54,6 +58,13 @@ public final class ModData {
     public static final List<PendingPattern> pending = new ArrayList<>();
     /** world key -> auto-bind guesses the player denied ("x,y,z,dim,side|machine|circuit") */
     private static final Map<String, java.util.Set<String>> denied = new HashMap<>();
+
+    /** world key -> things the player doesn't want to be warned about, see {@link #hide} */
+    private static final Map<String, java.util.Set<String>> hidden = new HashMap<>();
+    /** Goes up with every change, so screens know when to work something out again. */
+    public static int revision;
+    private static java.util.Set<String> queuedIds = new java.util.HashSet<>();
+    private static int queuedIdsRevision = -1;
 
     private static File file;
 
@@ -112,6 +123,44 @@ public final class ModData {
         }
         if (added > 0 || changed) save();
         return added;
+    }
+
+    /** Whether this exact recipe is queued; see {@link QueuedRecipe#identity}. */
+    public static boolean isQueued(String identity) {
+        if (queuedIdsRevision != revision) {
+            queuedIds = new java.util.HashSet<>();
+            for (QueuedRecipe q : queue) queuedIds.add(q.identity());
+            queuedIdsRevision = revision;
+        }
+        return queuedIds.contains(identity);
+    }
+
+    public static void unqueue(String identity) {
+        queue.removeIf(
+            q -> q.identity()
+                .equals(identity));
+        save();
+    }
+
+    /** Names the machine of a recipe type. Queued recipes of it that still have the default name follow. */
+    public static void nameMachine(String handlerName, String machine) {
+        machineByHandler.put(handlerName, machine);
+        for (QueuedRecipe q : queue) {
+            if (q.handlerName.equals(handlerName) && q.machine.equals(q.recipeName)) q.machine = machine;
+        }
+    }
+
+    // ---- things the player doesn't want to hear about ----
+
+    public static boolean isHidden(String key) {
+        java.util.Set<String> s = hidden.get(worldKey());
+        return s != null && s.contains(key);
+    }
+
+    /** Stops (or resumes) showing something: a missing ingredient, or a problem found by the pattern check. */
+    public static void hide(String key, boolean hide) {
+        java.util.Set<String> s = hidden.computeIfAbsent(worldKey(), k -> new java.util.HashSet<>());
+        if (hide ? s.add(key) : s.remove(key)) save();
     }
 
     /** Sets the machine for a recipe, remembers it for that NEI recipe type, and applies it to queued siblings. */
@@ -270,6 +319,7 @@ public final class ModData {
     // ---- persistence ----
 
     public static void save() {
+        revision++;
         if (file == null) return;
         try {
             NBTTagCompound root = new NBTTagCompound();
@@ -311,17 +361,13 @@ public final class ModData {
                 if (!p.moldUnknown) pt.setString("mold", p.target.mold);
                 pt.setString("label", p.label);
                 pt.setString("outputKey", p.outputKey);
+                pt.setTag("outputKeys", strings(p.outputKeys));
                 pend.appendTag(pt);
             }
             root.setTag("pending", pend);
             root.setTag("known", KnownPatterns.writeNBT());
-            NBTTagCompound den = new NBTTagCompound();
-            for (Map.Entry<String, java.util.Set<String>> w : denied.entrySet()) {
-                NBTTagList l = new NBTTagList();
-                for (String k : w.getValue()) l.appendTag(new net.minecraft.nbt.NBTTagString(k));
-                den.setTag(w.getKey(), l);
-            }
-            root.setTag("denied", den);
+            root.setTag("denied", writeSets(denied));
+            root.setTag("hidden", writeSets(hidden));
 
             File tmp = new File(file.getPath() + ".tmp");
             CompressedStreamTools.write(root, tmp);
@@ -329,6 +375,28 @@ public final class ModData {
             if (!tmp.renameTo(file)) NHFastEncoder.LOG.warn("Could not save {}", file);
         } catch (Exception e) {
             NHFastEncoder.LOG.error("Failed to save NHFastEncoder data", e);
+        }
+    }
+
+    private static NBTTagList strings(java.util.Collection<String> all) {
+        NBTTagList l = new NBTTagList();
+        for (String s : all) l.appendTag(new net.minecraft.nbt.NBTTagString(s));
+        return l;
+    }
+
+    private static NBTTagCompound writeSets(Map<String, java.util.Set<String>> byWorld) {
+        NBTTagCompound t = new NBTTagCompound();
+        for (Map.Entry<String, java.util.Set<String>> w : byWorld.entrySet())
+            t.setTag(w.getKey(), strings(w.getValue()));
+        return t;
+    }
+
+    private static void readSets(NBTTagCompound t, Map<String, java.util.Set<String>> byWorld) {
+        for (Object o : t.func_150296_c()) {
+            NBTTagList l = t.getTagList((String) o, 8);
+            java.util.Set<String> s = new java.util.HashSet<>();
+            for (int i = 0; i < l.tagCount(); i++) s.add(l.getStringTagAt(i));
+            byWorld.put((String) o, s);
         }
     }
 
@@ -362,13 +430,8 @@ public final class ModData {
             }
 
             KnownPatterns.readNBT(root.getCompoundTag("known"));
-            NBTTagCompound den = root.getCompoundTag("denied");
-            for (Object o : den.func_150296_c()) {
-                NBTTagList l = den.getTagList((String) o, 8);
-                java.util.Set<String> s = new java.util.HashSet<>();
-                for (int i = 0; i < l.tagCount(); i++) s.add(l.getStringTagAt(i));
-                denied.put((String) o, s);
-            }
+            readSets(root.getCompoundTag("denied"), denied);
+            readSets(root.getCompoundTag("hidden"), hidden);
 
             NBTTagList pend = root.getTagList("pending", 10);
             for (int i = 0; i < pend.tagCount(); i++) {
@@ -379,6 +442,10 @@ public final class ModData {
                     pt.getString("label"),
                     pt.getString("outputKey"));
                 p.moldUnknown = !pt.hasKey("mold");
+                NBTTagList keys = pt.getTagList("outputKeys", 8);
+                for (int k = 0; k < keys.tagCount(); k++) {
+                    if (!p.outputKeys.contains(keys.getStringTagAt(k))) p.outputKeys.add(keys.getStringTagAt(k));
+                }
                 pending.add(p);
             }
         } catch (Exception e) {

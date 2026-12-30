@@ -10,12 +10,15 @@ import net.minecraft.client.gui.Gui;
 import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.entity.RenderItem;
 import net.minecraft.item.ItemStack;
+import net.minecraftforge.fluids.FluidStack;
 
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 
+import codechicken.nei.item.ItemFluidDisplay;
 import codechicken.nei.recipe.GuiRecipeTab;
 import codechicken.nei.recipe.ICraftingHandler;
+import codechicken.nei.recipe.StackInfo;
 
 /** The look shared by every NHFastEncoder screen: colours, panels, icons and text helpers. */
 public final class Ui {
@@ -34,6 +37,8 @@ public final class Ui {
     private static final String[] SEARCH = { ".###...", "#...#..", "#...#..", "#...#..", ".###...", "....##.",
         ".....##" };
     private static final String[] CHEVRON = { "#....", "##...", ".##..", "..##.", ".##..", "##...", "#...." };
+    private static final String[] DOWN = { "#.....#", "##...##", ".##.##.", "..###..", "...#..." };
+    private static final String[] QUEUE = { "#####...", "........", "#####...", "......#.", "###..###", "......#." };
     private static final String[] ARROW = { "....#..", "....##.", "#######", "....##.", "....#.." };
 
     private Ui() {}
@@ -144,6 +149,15 @@ public final class Ui {
         glyph(CHEVRON, x, y, color);
     }
 
+    public static void down(int x, int y, int color) {
+        glyph(DOWN, x, y, color);
+    }
+
+    /** A list with a plus. */
+    public static void queue(int x, int y, int color) {
+        glyph(QUEUE, x, y, color);
+    }
+
     public static void arrow(int x, int y, int color) {
         glyph(ARROW, x, y, color);
     }
@@ -153,6 +167,11 @@ public final class Ui {
         Minecraft mc = Minecraft.getMinecraft();
         ItemStack one = s.copy();
         one.stackSize = 1;
+        if (StackInfo.isFluidDisplayItem(s)) {
+            // Without an amount, or the icon would show it as well.
+            FluidStack fs = StackInfo.getFluid(s);
+            if (fs != null) one = ItemFluidDisplay.createStack(fs.getFluid(), 0);
+        }
         GL11.glPushMatrix();
         GL11.glColor4f(1f, 1f, 1f, 1f);
         GL11.glEnable(GL12.GL_RESCALE_NORMAL);

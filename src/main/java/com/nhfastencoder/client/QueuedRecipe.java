@@ -81,6 +81,15 @@ public class QueuedRecipe {
         return outputs.isEmpty() ? null : outputs.get(0);
     }
 
+    /** Keys (see {@link KnownPatterns#key}) of the outputs that go into the pattern. */
+    public List<String> enabledOutputKeys() {
+        List<String> keys = new ArrayList<>();
+        for (int i = 0; i < outputs.size(); i++) {
+            if (outputEnabled.get(i)) keys.add(KnownPatterns.key(outputs.get(i)));
+        }
+        return keys;
+    }
+
     /** Identity used to avoid queueing the same recipe twice. Ignores edits. */
     public String identity() {
         return "c" + circuit + "|m" + mold + "|" + contents();
@@ -96,6 +105,14 @@ public class QueuedRecipe {
     }
 
     private static void appendStack(StringBuilder sb, ItemStack s, long amount) {
+        // The same fluid can be shown by GregTech's or NEI's display item.
+        if (StackInfo.isFluidDisplayItem(s)) {
+            sb.append(KnownPatterns.key(s))
+                .append('x')
+                .append(amount)
+                .append(',');
+            return;
+        }
         sb.append(Item.getIdFromItem(s.getItem()))
             .append(':')
             .append(s.getItemDamage())
@@ -116,14 +133,7 @@ public class QueuedRecipe {
 
     public NBTTagCompound writeNBT() {
         NBTTagCompound tag = new NBTTagCompound();
-        tag.setString("handler", handlerName);
-        tag.setString("name", recipeName);
-        tag.setBoolean("crafting", crafting);
-        tag.setInteger("mult", multiplier);
-        tag.setString("machine", machine);
-        tag.setInteger("circuit", circuit);
-        tag.setString("mold", mold);
-        tag.setBoolean("force", forceEncode);
+        writeSettings(tag);
         NBTTagList in = new NBTTagList();
         for (int i = 0; i < inputs.size(); i++) {
             NBTTagCompound t = writeStack(inputs.get(i), inputAmounts.get(i));
@@ -142,17 +152,33 @@ public class QueuedRecipe {
         return tag;
     }
 
+    /** Writes everything but the inputs and outputs. */
+    void writeSettings(NBTTagCompound tag) {
+        tag.setString("handler", handlerName);
+        tag.setString("name", recipeName);
+        tag.setBoolean("crafting", crafting);
+        tag.setInteger("mult", multiplier);
+        tag.setString("machine", machine);
+        tag.setInteger("circuit", circuit);
+        tag.setString("mold", mold);
+        tag.setBoolean("force", forceEncode);
+    }
+
+    void readSettings(NBTTagCompound tag) {
+        handlerName = tag.getString("handler");
+        recipeName = tag.getString("name");
+        crafting = tag.getBoolean("crafting");
+        multiplier = Math.max(1, tag.getInteger("mult"));
+        machine = tag.getString("machine");
+        circuit = tag.getInteger("circuit");
+        mold = tag.getString("mold");
+        forceEncode = tag.getBoolean("force");
+    }
+
     /** Returns null if an item in the recipe no longer exists (e.g. a mod was removed). */
     public static QueuedRecipe readNBT(NBTTagCompound tag) {
         QueuedRecipe r = new QueuedRecipe();
-        r.handlerName = tag.getString("handler");
-        r.recipeName = tag.getString("name");
-        r.crafting = tag.getBoolean("crafting");
-        r.multiplier = Math.max(1, tag.getInteger("mult"));
-        r.machine = tag.getString("machine");
-        r.circuit = tag.getInteger("circuit");
-        r.mold = tag.getString("mold");
-        r.forceEncode = tag.getBoolean("force");
+        r.readSettings(tag);
         NBTTagList in = tag.getTagList("in", 10);
         for (int i = 0; i < in.tagCount(); i++) {
             NBTTagCompound t = in.getCompoundTagAt(i);

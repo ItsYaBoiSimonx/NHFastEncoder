@@ -188,7 +188,7 @@ public final class UploadRunner {
             case CONFIRM -> {
                 if (inv.getItemStack() == null) {
                     ModData.pending.remove(current);
-                    KnownPatterns.add(current.outputKey, current.label);
+                    for (String k : current.outputKeys) KnownPatterns.add(k, current.label);
                     uploaded++;
                     state = State.PICK;
                 } else if (--timer <= 0) {

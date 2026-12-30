@@ -1,6 +1,7 @@
 package com.nhfastencoder.client;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -13,7 +14,10 @@ import net.minecraft.util.EnumChatFormatting;
 
 import com.nhfastencoder.NHFastEncoder;
 
+import appeng.client.gui.AEBaseGui;
 import appeng.client.gui.implementations.GuiInterfaceTerminal;
+import appeng.client.gui.widgets.GuiScrollbar;
+import appeng.client.gui.widgets.MEGuiTextField;
 import cpw.mods.fml.relauncher.ReflectionHelper;
 
 /**
@@ -30,6 +34,10 @@ public final class InterfaceTerminalAccess {
         public int dispY, rows;
         public String name;
         public boolean online;
+        /** The far end of a pattern P2P tunnel, which shows the patterns of its input. */
+        public boolean p2pOutput;
+        /** Slots per row, 0 if unknown. */
+        public int rowSize;
         public IInventory inv;
         /** The block the interface feeds, or the interface itself; null if AE2 sent neither. */
         public ItemStack icon;
@@ -79,7 +87,7 @@ public final class InterfaceTerminalAccess {
     private static Field fMasterList, fList, fHovered;
     private static Field fId, fX, fY, fZ, fDim, fSide, fNumSlots, fName, fOnline, fInv;
     private static Field fDispY, fRows, fViewHeight;
-    private static Field fSelfRep, fDispRep;
+    private static Field fSelfRep, fDispRep, fP2p, fRowSize;
 
     private InterfaceTerminalAccess() {}
 
@@ -108,6 +116,12 @@ public final class InterfaceTerminalAccess {
                 fDispRep = field(e, "dispRep");
             } catch (Exception ex) {
                 fSelfRep = null; // no icons then
+            }
+            try {
+                fP2p = field(e, "p2pOutput");
+                fRowSize = field(e, "rowSize");
+            } catch (Exception ex) {
+                NHFastEncoder.LOG.warn("Interface Terminal has no P2P or row size fields", ex);
             }
             try {
                 // Only needed to click / highlight interfaces in the list; the rest works without them.
@@ -199,6 +213,68 @@ public final class InterfaceTerminalAccess {
         }
     }
 
+    /** Screen rectangle of one pattern slot, or null if it isn't (fully) on screen. */
+    public static int[] slotBounds(GuiInterfaceTerminal gui, Entry e, int slot) {
+        int[] b = bounds(gui, e);
+        if (b == null || slot < 0 || e.rowSize <= 0) return null;
+        try {
+            int top = ReflectionHelper.getPrivateValue(GuiContainer.class, gui, "guiTop", "field_147009_r");
+            int x = b[2] - e.rowSize * 18 + slot % e.rowSize * 18;
+            int y = top + GuiInterfaceTerminal.HEADER_HEIGHT + e.dispY + slot / e.rowSize * 18;
+            return y < b[1] || y + 18 > b[3] ? null : new int[] { x, y, x + 18, y + 18 };
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    /**
+     * Scrolls the list so an interface is on screen, clearing the terminal's search boxes if they hide it. Returns
+     * false if it can't be shown.
+     */
+    public static boolean scrollTo(GuiInterfaceTerminal gui, InterfaceRef ref) {
+        if (!init() || !layoutReady) return false;
+        try {
+            if (scroll(gui, ref)) return true;
+            for (String f : new String[] { "searchFieldInputs", "searchFieldOutputs", "searchFieldNames" }) {
+                ((MEGuiTextField) field(GuiInterfaceTerminal.class, f).get(gui)).setText("");
+            }
+            Object list = fMasterList.get(gui);
+            method(list.getClass(), "markDirty").invoke(list);
+            return scroll(gui, ref);
+        } catch (Exception ex) {
+            NHFastEncoder.LOG.warn("Could not scroll the Interface Terminal", ex);
+            return false;
+        }
+    }
+
+    private static boolean scroll(GuiInterfaceTerminal gui, InterfaceRef ref) throws Exception {
+        Object list = fMasterList.get(gui);
+        int y = 0;
+        for (Object section : (List<?>) method(list.getClass(), "getVisibleSections").invoke(list)) {
+            int height = (Integer) method(section.getClass(), "getHeight").invoke(section);
+            int entries = (Integer) method(section.getClass(), "getEntriesHeight").invoke(section);
+            int entryY = y + height - entries;
+            for (Object o : (Iterable<?>) field(section.getClass(), "visibleEntries").get(section)) {
+                int h = field(o.getClass(), "guiHeight").getInt(o);
+                if (ref.matches(read(o))) {
+                    GuiScrollbar bar = (GuiScrollbar) method(AEBaseGui.class, "getScrollBar").invoke(gui);
+                    // Leave the section's title and some context above it.
+                    bar.setCurrentScroll(Math.max(0, entryY - Math.max(14, (fViewHeight.getInt(gui) - h) / 3)));
+                    return true;
+                }
+                entryY += h;
+            }
+            y += height;
+        }
+        return false;
+    }
+
+    private static Method method(Class<?> c, String name) throws NoSuchMethodException {
+        Method m = c.getDeclaredMethod(name);
+        m.setAccessible(true);
+        return m;
+    }
+
     /** The interface drawn under this screen position, or null. */
     public static Entry at(GuiInterfaceTerminal gui, int mx, int my) {
         if (!layoutReady) return null;
@@ -227,6 +303,8 @@ public final class InterfaceTerminalAccess {
             if (icon == null) icon = fSelfRep.get(o);
             e.icon = (ItemStack) icon;
         }
+        if (fP2p != null) e.p2pOutput = fP2p.getBoolean(o);
+        if (fRowSize != null) e.rowSize = fRowSize.getInt(o);
         if (layoutReady) {
             e.dispY = fDispY.getInt(o);
             e.rows = fRows.getInt(o);
